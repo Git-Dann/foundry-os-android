@@ -4,6 +4,8 @@ An AI-native operating environment for Gitwork Foundry, starting as a native And
 
 **Status:** foundations and the offline capture vertical slice are built and tested on the JVM. **It has not yet run on a phone.** See [implementation status](docs/status/implementation-status.md).
 
+**Try it on a phone:** see [docs/guides/phone-setup.md](docs/guides/phone-setup.md).
+
 ## What works today
 - Record on the device with no network: voice notes, meetings and other modes, with pause, bookmarks and a microphone foreground service.
 - Recordings are written in 60-second, hashed WAV segments and survive app kills and reboots.
