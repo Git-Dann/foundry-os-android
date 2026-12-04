@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -75,15 +77,15 @@ fun HomeScreen(
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(FoundrySpacing.sm)) {
-                WidgetCard(2, "Outbox", Modifier.weight(1f), onClick = onSettings) {
+            Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(FoundrySpacing.sm)) {
+                WidgetCard(2, "Outbox", Modifier.weight(1f).fillMaxHeight(), onClick = onSettings) {
                     Column {
                         StatDisplay("$pending", "queued")
                         Text(if (config.isConfigured) "To ${config.destinationName}" else "No destination set",
                             style = FoundryType.caption, color = if (config.isConfigured) c.text4 else c.warning)
                     }
                 }
-                WidgetCard(3, "Inbox", Modifier.weight(1f), onClick = onInbox) {
+                WidgetCard(3, "Inbox", Modifier.weight(1f).fillMaxHeight(), onClick = onInbox) {
                     StatDisplay("$unread", "unread")
                 }
             }

@@ -4,7 +4,6 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.hardware.biometrics.BiometricManager
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.view.Display
@@ -38,9 +37,10 @@ class AndroidDeviceProfiler(private val context: Context) {
             feature(PackageManager.FEATURE_WIFI, Capability.WIFI)
             if (Build.VERSION.SDK_INT >= 31) feature(PackageManager.FEATURE_HARDWARE_KEYSTORE, Capability.HARDWARE_KEYSTORE)
             if (context.getSystemService(android.os.Vibrator::class.java)?.hasVibrator() == true) add(Capability.HAPTICS)
-            val bio = context.getSystemService(BiometricManager::class.java)
-            if (bio != null && Build.VERSION.SDK_INT >= 30 &&
-                bio.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) != BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE
+            // Hardware features only: BiometricManager.canAuthenticate needs USE_BIOMETRIC and threw
+            // a SecurityException on a real Pixel, crashing Settings.
+            if (pm.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT) || pm.hasSystemFeature(PackageManager.FEATURE_FACE) ||
+                pm.hasSystemFeature(PackageManager.FEATURE_IRIS)
             ) add(Capability.BIOMETRICS)
             if (contains(Capability.MICROPHONE)) add(Capability.FOREGROUND_MICROPHONE_SERVICE) // API 29+ (our minSdk)
             if (context.getExternalFilesDirs(null).size > 1) add(Capability.EXPANDABLE_STORAGE)

@@ -139,7 +139,7 @@ fun CaptureScreen(container: AppContainer, autoStart: Boolean, onOpenRecording: 
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(FoundrySpacing.md)) {
                 Text(
                     RecordingService.formatElapsed(active?.elapsedMs ?: 0),
-                    style = FoundryType.statLarge.copy(fontFamily = FoundryType.timestamp.fontFamily),
+                    style = FoundryType.statDisplay.copy(fontFamily = FoundryType.timestamp.fontFamily, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified),
                     color = c.text1,
                     modifier = Modifier.semantics { contentDescription = "Elapsed ${RecordingService.formatElapsed(active?.elapsedMs ?: 0)}" },
                 )

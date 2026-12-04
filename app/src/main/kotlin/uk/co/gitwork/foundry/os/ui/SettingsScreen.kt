@@ -57,7 +57,7 @@ fun SettingsScreen(container: AppContainer) {
     var hasToken by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf<String?>(null) }
     val ops by container.database.outbox().observeAll().collectAsStateWithLifecycle(emptyList())
-    val profile = remember { container.deviceProfiler.profile() }
+    val profile = remember { runCatching { container.deviceProfiler.profile() }.getOrNull() }
     val freeBytes = remember { StatFs(context.filesDir.path).availableBytes }
 
     LaunchedEffect(Unit) {
@@ -117,7 +117,7 @@ fun SettingsScreen(container: AppContainer) {
             }
         }
 
-        WidgetCard(3, "Device capabilities") {
+        if (profile != null) WidgetCard(3, "Device capabilities") {
             Column(verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xxs)) {
                 Text("${profile.manufacturer} ${profile.model} · ${profile.platformVersion}", style = FoundryType.bodyMdMedium, color = c.text1)
                 Text("Class ${profile.deviceClass} · ${profile.abis.joinToString()} · RAM ${formatBytes(profile.totalRamBytes)}", style = FoundryType.dataLabel, color = c.text4)

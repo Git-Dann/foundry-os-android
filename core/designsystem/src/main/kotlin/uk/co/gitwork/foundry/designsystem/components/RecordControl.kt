@@ -1,5 +1,6 @@
 package uk.co.gitwork.foundry.designsystem.components
 
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,6 +43,7 @@ fun RecordControl(
     Box(
         modifier
             .size(88.dp)
+            .clip(CircleShape)
             .border(2.dp, if (enabled) c.border1 else c.border3, CircleShape)
             .clickable(enabled = enabled) {
                 if (hapticsOn) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
