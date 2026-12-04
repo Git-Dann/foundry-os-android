@@ -10,6 +10,7 @@
 // No dependencies. Storage is a local folder. One process, in-memory job table.
 
 import { createServer } from "node:http";
+import { agentRoutes } from "./agent-relay.mjs";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdirSync, writeFileSync, readFileSync, existsSync, createWriteStream, rmSync, renameSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -43,11 +44,18 @@ const json = (res, status, body, headers = {}) => {
 const err = (res, status, message) => json(res, status, { error: message });
 const log = (...a) => console.log(new Date().toISOString(), ...a); // never logs bodies or tokens
 
-function authorised(req) {
+const HOST_TOKEN = process.env.DEV_AGENT_HOST_TOKEN || randomBytes(18).toString("base64url");
+const hostTokenBuf = Buffer.from(HOST_TOKEN);
+const matches = (given, buf) => given.length === buf.length && timingSafeEqual(given, buf);
+
+/** Returns "phone", "host" or null. Separate tokens so a device can never act as an agent host. */
+function role(req) {
   const h = req.headers.authorization ?? "";
-  if (!h.startsWith("Bearer ")) return false;
+  if (!h.startsWith("Bearer ")) return null;
   const given = Buffer.from(h.slice(7));
-  return given.length === tokenBuf.length && timingSafeEqual(given, tokenBuf);
+  if (matches(given, tokenBuf)) return "phone";
+  if (matches(given, hostTokenBuf)) return "host";
+  return null;
 }
 
 async function readJson(req, limit = 1024 * 1024) {
@@ -191,14 +199,19 @@ function job(res, jobId) {
   json(res, 200, { jobId, state: j.state, result: j.result ?? null, error: j.error ?? null });
 }
 
+const agent = agentRoutes({ state, save, json, err, readJson });
+
 export const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://local");
   const p = url.pathname.split("/").filter(Boolean); // api os v1 ...
   try {
     if (req.method === "GET" && url.pathname === "/healthz") return json(res, 200, { ok: true });
     if (p[0] !== "api" || p[1] !== "os" || p[2] !== "v1") return err(res, 404, "Not found");
-    if (!authorised(req)) return err(res, 401, "Missing or invalid bearer token");
+    const who = role(req);
+    if (!who) return err(res, 401, "Missing or invalid bearer token");
     const r = p.slice(3);
+    if (await agent(req, res, r, who)) return;
+    if (who !== "phone") return err(res, 403, "Host token cannot use ingest routes");
     if (req.method === "POST" && r.length === 1 && r[0] === "uploads") return await createUpload(req, res);
     if (req.method === "PUT" && r.length === 4 && r[0] === "uploads" && r[2] === "segments" && /^\d+$/.test(r[3]))
       return await putSegment(req, res, r[1], Number(r[3]));
@@ -215,7 +228,8 @@ export const server = createServer(async (req, res) => {
 if (import.meta.url === `file://${process.argv[1]}`) {
   server.listen(PORT, HOST, () => {
     console.log(`Foundry OS dev ingest server on http://${HOST}:${PORT}  (data: ${DATA})`);
-    console.log(`Bearer token: ${process.env.DEV_INGEST_TOKEN ? "(from DEV_INGEST_TOKEN)" : TOKEN}`);
+    console.log(`Device token: ${process.env.DEV_INGEST_TOKEN ? "(from DEV_INGEST_TOKEN)" : TOKEN}`);
+    console.log(`Agent host token: ${process.env.DEV_AGENT_HOST_TOKEN ? "(from DEV_AGENT_HOST_TOKEN)" : HOST_TOKEN}`);
     console.log("DEVELOPMENT ONLY. Do not expose to the internet.");
   });
 }

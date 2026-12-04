@@ -1,6 +1,13 @@
 # ADR-0008: Remote agent host over an outbound relay
 
-**Status:** Proposed. Not implemented.
+**Status:** Accepted for development. Step one implemented on 2026-12-04 (see "Implemented" below).
+
+## Implemented (step one)
+- Relay: `tools/dev-ingest-server/agent-relay.mjs`, contract in `docs/api/foundry-os-agent-v1.md`. HTTPS polling instead of WebSocket, so it runs through any proxy and stays zero-dependency. Separate host and device tokens.
+- Host: `tools/agent-host/host.mjs`. Runs only actions declared in its local config, as fixed argv with no shell. Device input fills whole declared slots only, with length limits, and can't start with "-". Every action waits for approval of the exact command; denied, expired or cancelled means it doesn't run. Output capped, last 8 KB returned.
+- Device: Agents screen (05 → 04) lists hosts, queues requests, shows the exact command, approves or denies, shows results.
+- Claude Code is reachable as a declared action (e.g. `claude -p {prompt} --permission-mode plan`). Full Agent SDK streaming with per-tool approvals is step two.
+- Tests: `tools/agent-host/host.test.mjs` runs the real relay, host logic and child processes end to end (approve, deny, injection, role separation).
 
 ## Context
 Spec §15: control Claude Code on an authorised Mac from the device, with approvals, without exposing the Mac.

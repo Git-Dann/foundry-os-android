@@ -32,7 +32,7 @@ jobs:
       - name: Design tokens are up to date
         run: node scripts/generate-tokens.mjs --check
       - name: Dev ingest server contract tests
-        run: node --test tools/dev-ingest-server/server.test.mjs
+        run: node --test tools/dev-ingest-server/server.test.mjs tools/agent-host/host.test.mjs
       - name: Unit and Robolectric tests
         run: ./gradlew test --console=plain
       - name: End-to-end against the dev server

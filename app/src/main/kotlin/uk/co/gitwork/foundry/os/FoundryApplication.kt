@@ -10,6 +10,7 @@ import uk.co.gitwork.foundry.core.audio.CaptureEngine
 import uk.co.gitwork.foundry.core.audio.CaptureEngineProvider
 import uk.co.gitwork.foundry.core.database.FoundryDatabase
 import uk.co.gitwork.foundry.core.device.AndroidDeviceProfiler
+import uk.co.gitwork.foundry.core.sync.AgentApi
 import uk.co.gitwork.foundry.core.sync.HttpIngestApi
 import uk.co.gitwork.foundry.core.sync.OutboxProcessor
 import uk.co.gitwork.foundry.core.sync.OutboxRepository
@@ -31,6 +32,8 @@ class AppContainer(app: Application) {
     @Volatile private var cachedEndpoint = ""
     @Volatile private var cachedName = "Dev ingest server"
     val ingestApi = HttpIngestApi(baseUrl = { cachedEndpoint }, token = { syncSettings.token() })
+    /** Same relay address and device token as ingest; the relay gives host machines a separate token. */
+    val agentApi = AgentApi(baseUrl = { cachedEndpoint }, token = { syncSettings.token() })
     val outboxRepository = OutboxRepository(database.outbox(), database.recordings())
     val outboxProcessor = OutboxProcessor(
         outbox = database.outbox(),

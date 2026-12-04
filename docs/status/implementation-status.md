@@ -35,4 +35,13 @@ Updated 2026-12-04. "Verified" means a test exercised it. "Untested on device" m
 | Show it in the inbox | Built; inbox write verified |
 
 ## Experimental / not started
-Launcher (B), dedicated device (C), system distribution (D), hardware (E), Foundry sign-in, Foundry ingest endpoints, local transcription, intelligence providers, agents and approvals, remote Claude Code host, memory and search, sound pack, trimming/export/sharing, capture templates, microphone selection, Bluetooth input handling, consent workflow, telemetry, release signing, baseline profiles and benchmarks.
+Launcher (B), dedicated device (C), system distribution (D), hardware (E), Foundry sign-in, Foundry ingest endpoints, local transcription, intelligence providers, Agent SDK streaming with per-tool approvals, Foundry-issued agent credentials, memory and search, sound pack, trimming/export/sharing, capture templates, microphone selection, Bluetooth input handling, consent workflow, telemetry, release signing, baseline profiles and benchmarks.
+
+## Remote agents, step one (2026-12-04)
+| Item | Status | Evidence |
+|---|---|---|
+| Agent relay (dev) | Done | `tools/dev-ingest-server/agent-relay.mjs`, `host.test.mjs` |
+| Agent host with allowlisted actions and approvals | Done | `tools/agent-host/host.mjs`, 6 end-to-end tests |
+| Agents screen on device | Built, not yet run on a device | `app/.../ui/AgentsScreen.kt`, `AgentApiTest` |
+| Agent sessions persisted on device | Not done | Sessions live in memory; reopen the screen and they're gone (relay keeps them) |
+| Approval notifications when app is closed | Not done | Needs push or a foreground poller |

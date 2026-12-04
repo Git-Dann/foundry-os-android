@@ -38,7 +38,8 @@ enum class Destination(val route: String, val label: String, val mark: String) {
     HOME("home", "Home", "01"),
     CAPTURE("capture", "Capture", "02"),
     INBOX("inbox", "Inbox", "03"),
-    SETTINGS("settings", "Settings", "04"),
+    AGENTS("agents", "Agents", "04"),
+    SETTINGS("settings", "Settings", "05"),
 }
 
 @Composable
@@ -105,6 +106,7 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
                     CaptureScreen(container, autoStart = auto, onOpenRecording = { nav.navigate("recording/$it") })
                 }
                 composable(Destination.INBOX.route) { InboxScreen(container, onOpenRecording = { nav.navigate("recording/$it") }) }
+                composable(Destination.AGENTS.route) { AgentsScreen(container) }
                 composable(Destination.SETTINGS.route) { SettingsScreen(container) }
                 composable("recording/{id}") { entry ->
                     RecordingScreen(container, entry.arguments?.getString("id").orEmpty(), onBack = { nav.popBackStack() })
