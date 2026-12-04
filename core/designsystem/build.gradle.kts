@@ -24,4 +24,5 @@ dependencies {
     api(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
     implementation(project(":core:model"))
+    testImplementation(libs.junit)
 }

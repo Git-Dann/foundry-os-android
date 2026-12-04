@@ -8,7 +8,7 @@ import uk.co.gitwork.foundry.core.model.intelligence.*
 class IntelligenceRouterTest {
     private val local = DestinationDescriptor("whisper-local", "On-device Whisper", Locality.ON_DEVICE,
         setOf(Task.TRANSCRIBE), DataSensitivity.RESTRICTED)
-    private val mac = DestinationDescriptor("mac-host", "Dan's Mac", Locality.PRIVATE_INFRASTRUCTURE,
+    private val mac = DestinationDescriptor("mac-host", "Owner's Mac", Locality.PRIVATE_INFRASTRUCTURE,
         setOf(Task.TRANSCRIBE, Task.SUMMARISE, Task.RUN_AGENT), DataSensitivity.RESTRICTED, setOf("git"))
     private val foundry = DestinationDescriptor("foundry", "Gitwork Foundry", Locality.FOUNDRY,
         setOf(Task.TRANSCRIBE, Task.SUMMARISE, Task.ANSWER), DataSensitivity.CONFIDENTIAL)

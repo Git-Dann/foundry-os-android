@@ -1,0 +1,22 @@
+# Dependency inventory
+
+All versions are the latest stable on 2026-12-04, pinned in `gradle/libs.versions.toml`.
+
+| Dependency | Version | Licence | Why |
+|---|---|---|---|
+| Android Gradle Plugin | 9.5.3 | Apache-2.0 | Build |
+| Kotlin (incl. Compose and serialization plugins) | 2.5.0 | Apache-2.0 | Language |
+| KSP | 2.3.15 | Apache-2.0 | Room code generation |
+| Jetpack Compose BOM | 2026.12.00 | Apache-2.0 | UI |
+| AndroidX core, activity, lifecycle, navigation | 1.19.1 / 1.13.0 / 2.11.1 / 2.10.2 | Apache-2.0 | Platform |
+| Room | 2.8.5 | Apache-2.0 | Local database |
+| WorkManager | 2.12.0 | Apache-2.0 | Background sync |
+| DataStore | 1.3.0 | Apache-2.0 | Settings |
+| OkHttp | 5.5.1 | Apache-2.0 | HTTPS |
+| kotlinx.coroutines / serialization | 1.11.0 / 1.13.0 | Apache-2.0 | Concurrency, JSON |
+| JUnit 4, Robolectric, androidx.test core, MockWebServer | 4.13.2 / 4.18.1 / 1.7.0 / 5.5.1 | EPL-1.0 / MIT / Apache-2.0 / Apache-2.0 | Tests only |
+| Inter, DM Serif Display, JetBrains Mono | Google Fonts main, 2026-12-04 | SIL OFL 1.1 | Foundry typefaces |
+
+No Google Play Services, Firebase, analytics or crash-reporting SDKs (ADR-0002). Dev server: Node built-ins only.
+
+To do: CycloneDX SBOM and dependency vulnerability scan in CI.
