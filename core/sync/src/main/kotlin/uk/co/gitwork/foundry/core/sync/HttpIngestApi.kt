@@ -1,0 +1,84 @@
+package uk.co.gitwork.foundry.core.sync
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/**
+ * HTTPS implementation of [IngestApi]. The bearer token is fetched per request so a
+ * rotated or revoked token takes effect immediately. Response bodies are parsed leniently
+ * (unknown fields ignored) so the server can add fields without breaking old clients.
+ */
+class HttpIngestApi(
+    private val baseUrl: () -> String,
+    private val token: () -> String?,
+    private val client: OkHttpClient = defaultClient(),
+) : IngestApi {
+
+    private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true }
+    private val jsonType = "application/json".toMediaType()
+
+    override suspend fun createUpload(request: CreateUploadRequest): UploadSession =
+        call(post(url("uploads"), json.encodeToString(CreateUploadRequest.serializer(), request))) {
+            json.decodeFromString(UploadSession.serializer(), it)
+        }
+
+    override suspend fun putSegment(uploadId: String, index: Int, file: File, sha256: String) {
+        val req = authed(url("uploads", uploadId, "segments", index.toString()))
+            .header("X-Content-SHA256", sha256)
+            .put(file.asRequestBody("audio/wav".toMediaType()))
+            .build()
+        call(req) { }
+    }
+
+    override suspend fun complete(uploadId: String): CompleteResponse =
+        call(post(url("uploads", uploadId, "complete"), "{}")) { json.decodeFromString(CompleteResponse.serializer(), it) }
+
+    override suspend fun job(jobId: String): JobStatus =
+        call(authed(url("jobs", jobId)).get().build()) { json.decodeFromString(JobStatus.serializer(), it) }
+
+    private fun url(vararg segments: String): HttpUrl {
+        val b = baseUrl().trimEnd('/').toHttpUrl().newBuilder().addPathSegments("api/os/v1")
+        segments.forEach { b.addPathSegment(it) }
+        return b.build()
+    }
+
+    private fun authed(url: HttpUrl): Request.Builder {
+        val b = Request.Builder().url(url).header("Accept", "application/json")
+        token()?.let { b.header("Authorization", "Bearer $it") }
+        return b
+    }
+
+    private fun post(url: HttpUrl, body: String) = authed(url).post(body.toRequestBody(jsonType)).build()
+
+    private suspend fun <T> call(request: Request, parse: (String) -> T): T = withContext(Dispatchers.IO) {
+        client.newCall(request).execute().use { res: Response ->
+            val body = res.body.string()
+            if (!res.isSuccessful) throw IngestHttpException(res.code, errorMessage(body))
+            parse(body)
+        }
+    }
+
+    private fun errorMessage(body: String): String =
+        runCatching { json.parseToJsonElement(body).let { (it as kotlinx.serialization.json.JsonObject)["error"].toString().trim('"') } }
+            .getOrNull()?.takeIf { it != "null" } ?: body.take(200)
+
+    companion object {
+        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false) // retries are the outbox's job, with backoff
+            .build()
+    }
+}

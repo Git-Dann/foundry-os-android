@@ -1,0 +1,7 @@
+<resources>
+    <!-- Window background matches Foundry canvas so there is no flash before Compose draws. -->
+    <style name="Theme.Foundry" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/foundry_canvas</item>
+    </style>
+    <color name="foundry_canvas">#FAFAF9</color>
+</resources>
