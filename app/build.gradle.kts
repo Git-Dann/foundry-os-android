@@ -17,8 +17,19 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        // Shared DEBUG key so every CI build can update the last one on a test phone.
+        // Not a secret and never used for release: release signing comes from CI secrets (not set up yet).
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
     buildTypes {
         debug {
+            signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
         }
