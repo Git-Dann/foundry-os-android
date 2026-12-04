@@ -53,7 +53,7 @@ fun WidgetCard(
     ) {
         WidgetHeader(number, title, trailing)
         HorizontalDivider(thickness = 1.dp1(), color = c.border2)
-        Box(Modifier.weight(1f, fill = false).padding(contentPadding)) { content() }
+        Box(Modifier.padding(contentPadding)) { content() }
     }
 }
 
