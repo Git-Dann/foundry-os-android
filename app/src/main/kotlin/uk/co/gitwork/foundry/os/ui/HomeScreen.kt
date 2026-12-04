@@ -66,11 +66,11 @@ fun HomeScreen(
         item {
             val active = status as? CaptureStatus.Active
             WidgetCard(1, "Capture", trailing = { if (active != null) StatusBadge("Recording", Tone.DANGER) }) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FoundrySpacing.md), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xxs)) {
                         Text(if (active != null) RecordingService.formatElapsed(active.elapsedMs) else "Record a thought, meeting or instruction",
                             style = if (active != null) FoundryType.heading4 else FoundryType.bodyMd, color = c.text1)
-                        Text("Saved locally first. Nothing leaves the device until you queue it.", style = FoundryType.caption, color = c.text4)
+                        Text("Saved on this phone first. Nothing leaves it until you queue it.", style = FoundryType.caption, color = c.text3)
                     }
                     FoundryButton(if (active != null) "Open" else "Record", onClick = onCapture, variant = ButtonVariant.PRIMARY)
                 }
