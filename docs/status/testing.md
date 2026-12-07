@@ -1,0 +1,21 @@
+# Testing
+
+```bash
+./gradlew test                         # all JVM + Robolectric unit tests
+node --test tools/dev-ingest-server/server.test.mjs
+node scripts/generate-tokens.mjs --check
+
+# End-to-end against the live dev server (optional)
+DEV_INGEST_TOKEN=t node tools/dev-ingest-server/server.mjs --port 8787 &
+DEV_INGEST_URL=http://127.0.0.1:8787 DEV_INGEST_TOKEN=t ./gradlew :core:sync:testDebugUnitTest
+```
+
+| Suite | Tests | Covers |
+|---|---|---|
+| core:model | 15 | Sync transitions, backoff, routing policy invariants, capability gaps |
+| core:designsystem | 3 | AA contrast for painted pairs (light, dark), widget label |
+| core:audio | 5 | WAV header, crash repair, hashing, recovery on real Room |
+| core:sync | 11 (+1 env-gated) | Outbox state machine, resume, idempotency, give-up, auth, HTTP contract, real Room lifecycle, live server |
+| dev server | 2 | Auth, resume, idempotency, hash verification, honest result |
+
+Failure scenarios from spec §33 covered so far: intermittent network, backend errors, invalid auth, process terminated mid-recording, missing files, duplicate uploads, failed sync. Not yet: real low battery, overheating, storage exhaustion on device, permission revoked mid-recording, multi-hour sessions, real device restart.

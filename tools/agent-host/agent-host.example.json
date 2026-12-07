@@ -1,0 +1,31 @@
+{
+  "hostId": "mac-1",
+  "name": "Studio Mac",
+  "relay": "http://192.168.1.20:8787",
+  "actions": [
+    {
+      "id": "git-status",
+      "description": "Show uncommitted changes in the Foundry repo",
+      "risk": "LOW",
+      "cwd": "~/code/foundry",
+      "argv": ["git", "status", "--short", "--branch"]
+    },
+    {
+      "id": "claude-plan",
+      "description": "Ask Claude Code for a plan (read-only plan mode, no edits)",
+      "risk": "SENSITIVE",
+      "cwd": "~/code/foundry",
+      "argv": ["claude", "-p", "{prompt}", "--permission-mode", "plan"],
+      "params": [{ "name": "prompt", "maxLength": 2000 }],
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "run-tests",
+      "description": "Run the Foundry test suite",
+      "risk": "LOW",
+      "cwd": "~/code/foundry",
+      "argv": ["npm", "test", "--silent"],
+      "timeoutSeconds": 900
+    }
+  ]
+}

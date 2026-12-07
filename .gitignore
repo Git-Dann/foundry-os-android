@@ -1,0 +1,13 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.kotlin/
+node_modules/
+*.keystore
+*.jks
+tools/dev-ingest-server/data/
+!app/debug.keystore

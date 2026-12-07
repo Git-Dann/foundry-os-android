@@ -1,0 +1,116 @@
+{
+  "$description": "Foundry design tokens for Foundry OS, in W3C Design Tokens Community Group (DTCG) format. Values are copied from Git-Dann/docs-by-gitwork: DESIGN.md (spacing, radius, type scale, elevation) and src/app/globals.css (colour, light and dark), audited 2026-12-04. Tokens under 'os' are Foundry OS extensions and are PROVISIONAL until approved into DESIGN.md. Edit this file, then run `node scripts/generate-tokens.mjs`.",
+  "$extensions": {
+    "foundry.source": {
+      "repo": "Git-Dann/docs-by-gitwork",
+      "files": ["DESIGN.md", "src/app/globals.css"],
+      "auditedAt": "2026-12-04"
+    }
+  },
+  "color": {
+    "light": {
+      "canvas": { "$type": "color", "$value": "#FAFAF9", "$description": "--surface-canvas" },
+      "surface0": { "$type": "color", "$value": "#FFFFFF", "$description": "--surface-0, raised card face" },
+      "surface1": { "$type": "color", "$value": "#F5F5F4", "$description": "--surface-1" },
+      "surface2": { "$type": "color", "$value": "#EEEEEC", "$description": "--surface-2" },
+      "surfaceBrand": { "$type": "color", "$value": "#EFF6FF", "$description": "--surface-brand" },
+      "text1": { "$type": "color", "$value": "#0F172A", "$description": "--text-1 ink" },
+      "text2": { "$type": "color", "$value": "#1E293B", "$description": "--text-2 charcoal" },
+      "text3": { "$type": "color", "$value": "#475569", "$description": "--text-3 slate" },
+      "text4": { "$type": "color", "$value": "#64748B", "$description": "--text-4 steel" },
+      "border1": { "$type": "color", "$value": "#24000000", "$description": "--border-1 rgba(0,0,0,0.14), ARGB" },
+      "border2": { "$type": "color", "$value": "#14000000", "$description": "--border-2 rgba(0,0,0,0.08) hairline, ARGB" },
+      "border3": { "$type": "color", "$value": "#0D000000", "$description": "--border-3 rgba(0,0,0,0.05), ARGB" },
+      "brand": { "$type": "color", "$value": "#1D4ED8", "$description": "--brand-600/700 Gitwork Blue" },
+      "brandDeep": { "$type": "color", "$value": "#1E3A8A", "$description": "--brand-800" },
+      "brandBright": { "$type": "color", "$value": "#3B82F6", "$description": "--brand-400" },
+      "brandSoft": { "$type": "color", "$value": "#DBEAFE", "$description": "--brand-100" },
+      "onBrand": { "$type": "color", "$value": "#FFFFFF" },
+      "success": { "$type": "color", "$value": "#16A34A" },
+      "successSoft": { "$type": "color", "$value": "#DCFCE7" },
+      "warning": { "$type": "color", "$value": "#D97706" },
+      "warningSoft": { "$type": "color", "$value": "#FEF3C7" },
+      "danger": { "$type": "color", "$value": "#DC2626" },
+      "dangerSoft": { "$type": "color", "$value": "#FEE2E2" },
+      "dangerText": { "$type": "color", "$value": "#B42318", "$description": "app-button-danger text" }
+    },
+    "dark": {
+      "canvas": { "$type": "color", "$value": "#0B0B0C", "$description": "globals.css dark --surface-canvas. NOTE: DESIGN.md says #0F172A navy; code ships neutral. Drift recorded in docs/design/design-system.md" },
+      "surface0": { "$type": "color", "$value": "#161617" },
+      "surface1": { "$type": "color", "$value": "#1E1E20" },
+      "surface2": { "$type": "color", "$value": "#28282B" },
+      "surfaceBrand": { "$type": "color", "$value": "#16213A" },
+      "text1": { "$type": "color", "$value": "#F5F5F6" },
+      "text2": { "$type": "color", "$value": "#E3E3E5" },
+      "text3": { "$type": "color", "$value": "#B4B4B8" },
+      "text4": { "$type": "color", "$value": "#909096" },
+      "border1": { "$type": "color", "$value": "#2EFFFFFF", "$description": "rgba(255,255,255,0.18)" },
+      "border2": { "$type": "color", "$value": "#1CFFFFFF", "$description": "rgba(255,255,255,0.11)" },
+      "border3": { "$type": "color", "$value": "#12FFFFFF", "$description": "rgba(255,255,255,0.07)" },
+      "brand": { "$type": "color", "$value": "#6BA0FF", "$description": "dark --brand-600" },
+      "brandDeep": { "$type": "color", "$value": "#A8C8FF", "$description": "dark --brand-800" },
+      "brandBright": { "$type": "color", "$value": "#5B8DEF", "$description": "dark --brand-400" },
+      "brandSoft": { "$type": "color", "$value": "#14233F", "$description": "dark --brand-100" },
+      "onBrand": { "$type": "color", "$value": "#0B0B0C" },
+      "success": { "$type": "color", "$value": "#3DD68C" },
+      "successSoft": { "$type": "color", "$value": "#243DD68C" },
+      "warning": { "$type": "color", "$value": "#F0B429" },
+      "warningSoft": { "$type": "color", "$value": "#26F0B429" },
+      "danger": { "$type": "color", "$value": "#F87171" },
+      "dangerSoft": { "$type": "color", "$value": "#26F87171" },
+      "dangerText": { "$type": "color", "$value": "#F87171" }
+    }
+  },
+  "spacing": {
+    "xxs": { "$type": "dimension", "$value": "4dp" },
+    "xs": { "$type": "dimension", "$value": "8dp" },
+    "sm": { "$type": "dimension", "$value": "12dp" },
+    "md": { "$type": "dimension", "$value": "16dp" },
+    "lg": { "$type": "dimension", "$value": "20dp" },
+    "xl": { "$type": "dimension", "$value": "24dp" },
+    "xxl": { "$type": "dimension", "$value": "32dp" },
+    "xxxl": { "$type": "dimension", "$value": "40dp" },
+    "sectionSm": { "$type": "dimension", "$value": "48dp" },
+    "section": { "$type": "dimension", "$value": "64dp" }
+  },
+  "radius": {
+    "xs": { "$type": "dimension", "$value": "3dp" },
+    "sm": { "$type": "dimension", "$value": "4dp", "$description": "status badges" },
+    "md": { "$type": "dimension", "$value": "6dp", "$description": "buttons, inputs" },
+    "lg": { "$type": "dimension", "$value": "10dp", "$description": "widget cards" },
+    "xl": { "$type": "dimension", "$value": "14dp", "$description": "feature panels" }
+  },
+  "size": {
+    "widgetHeader": { "$type": "dimension", "$value": "36dp" },
+    "buttonSm": { "$type": "dimension", "$value": "36dp" },
+    "buttonMd": { "$type": "dimension", "$value": "40dp" },
+    "buttonLg": { "$type": "dimension", "$value": "44dp" },
+    "minTouchTarget": { "$type": "dimension", "$value": "48dp", "$description": "OS extension: Android/WCAG minimum touch target. Web sizes stay visual; touch area expands to this." },
+    "statusDot": { "$type": "dimension", "$value": "6dp" }
+  },
+  "typography": {
+    "statLarge": { "$type": "typography", "$value": { "fontFamily": "display", "fontSize": "64sp", "fontWeight": 400, "lineHeight": 1.0, "letterSpacing": "-2sp" } },
+    "statDisplay": { "$type": "typography", "$value": { "fontFamily": "display", "fontSize": "48sp", "fontWeight": 400, "lineHeight": 1.1, "letterSpacing": "-1sp" } },
+    "pageTitle": { "$type": "typography", "$value": { "fontFamily": "display", "fontSize": "28sp", "fontWeight": 400, "lineHeight": 1.15, "letterSpacing": "-0.56sp" }, "$description": "In-app h1 (DESIGN.md content header), not heading-1" },
+    "heading3": { "$type": "typography", "$value": { "fontFamily": "sans", "fontSize": "24sp", "fontWeight": 600, "lineHeight": 1.25, "letterSpacing": "0sp" } },
+    "heading4": { "$type": "typography", "$value": { "fontFamily": "sans", "fontSize": "20sp", "fontWeight": 600, "lineHeight": 1.3, "letterSpacing": "0sp" } },
+    "heading5": { "$type": "typography", "$value": { "fontFamily": "sans", "fontSize": "16sp", "fontWeight": 600, "lineHeight": 1.4, "letterSpacing": "0sp" } },
+    "bodyMd": { "$type": "typography", "$value": { "fontFamily": "sans", "fontSize": "15sp", "fontWeight": 400, "lineHeight": 1.55, "letterSpacing": "0sp" } },
+    "bodyMdMedium": { "$type": "typography", "$value": { "fontFamily": "sans", "fontSize": "15sp", "fontWeight": 500, "lineHeight": 1.55, "letterSpacing": "0sp" } },
+    "bodySm": { "$type": "typography", "$value": { "fontFamily": "sans", "fontSize": "13sp", "fontWeight": 400, "lineHeight": 1.5, "letterSpacing": "0sp" } },
+    "caption": { "$type": "typography", "$value": { "fontFamily": "sans", "fontSize": "12sp", "fontWeight": 400, "lineHeight": 1.4, "letterSpacing": "0sp" } },
+    "microUppercase": { "$type": "typography", "$value": { "fontFamily": "sans", "fontSize": "10sp", "fontWeight": 600, "lineHeight": 1.4, "letterSpacing": "0.8sp" } },
+    "buttonMd": { "$type": "typography", "$value": { "fontFamily": "sans", "fontSize": "13sp", "fontWeight": 600, "lineHeight": 1.3, "letterSpacing": "0sp" }, "$description": "app-button sets weight 600" },
+    "widgetHeader": { "$type": "typography", "$value": { "fontFamily": "mono", "fontSize": "10sp", "fontWeight": 500, "lineHeight": 1.4, "letterSpacing": "1.2sp" }, "$description": "01 // WIDGET NAME, the brand signature" },
+    "dataLabel": { "$type": "typography", "$value": { "fontFamily": "mono", "fontSize": "11sp", "fontWeight": 500, "lineHeight": 1.4, "letterSpacing": "0.6sp" } },
+    "timestamp": { "$type": "typography", "$value": { "fontFamily": "mono", "fontSize": "12sp", "fontWeight": 400, "lineHeight": 1.4, "letterSpacing": "0sp" } }
+  },
+  "os": {
+    "$description": "PROVISIONAL Foundry OS extensions. Not yet in DESIGN.md.",
+    "motion": {
+      "quick": { "$type": "duration", "$value": "120ms", "$description": "press, toggle" },
+      "standard": { "$type": "duration", "$value": "200ms", "$description": "state change" },
+      "emphasised": { "$type": "duration", "$value": "320ms", "$description": "screen transition" }
+    }
+  }
+}

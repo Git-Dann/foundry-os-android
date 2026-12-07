@@ -1,0 +1,55 @@
+package uk.co.gitwork.foundry.core.sync
+
+import kotlinx.coroutines.test.runTest
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class HttpIngestApiTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private val server = MockWebServer()
+    private lateinit var api: HttpIngestApi
+
+    @Before fun start() { server.start(); api = HttpIngestApi({ server.url("/").toString() }, { "tok" }) }
+    @After fun stop() { server.close() }
+
+    @Test fun `segment upload sends hash, token and path`() = runTest {
+        server.enqueue(MockResponse.Builder().code(204).build())
+        val f = tmp.newFile("s.wav").apply { writeBytes(ByteArray(10)) }
+        api.putSegment("up 1", 3, f, "abc")
+        val req = server.takeRequest()
+        assertEquals("PUT", req.method)
+        assertEquals("/api/os/v1/uploads/up%201/segments/3", req.url.encodedPath)
+        assertEquals("abc", req.headers["X-Content-SHA256"])
+        assertEquals("Bearer tok", req.headers["Authorization"])
+        assertEquals(10L, req.bodySize)
+    }
+
+    @Test fun `job response tolerates unknown fields`() = runTest {
+        server.enqueue(MockResponse.Builder().code(200).body(
+            """{"jobId":"j","state":"completed","futureField":1,"result":{"title":"T","summary":"S","processedBy":"Dev","verifiedSegments":2,"totalBytes":9,"extra":true}}""",
+        ).build())
+        val s = api.job("j")
+        assertEquals(JobState.COMPLETED, s.state)
+        assertEquals("S", s.result!!.summary)
+    }
+
+    @Test fun `error body becomes a typed exception`() = runTest {
+        server.enqueue(MockResponse.Builder().code(422).body("""{"error":"Hash mismatch on segment 2"}""").build())
+        try {
+            api.complete("u")
+            fail("expected exception")
+        } catch (e: IngestHttpException) {
+            assertEquals(422, e.status)
+            assertTrue(!e.retryable)
+            assertTrue(e.message!!.contains("Hash mismatch"))
+        }
+    }
+}

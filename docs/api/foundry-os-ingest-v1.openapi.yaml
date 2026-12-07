@@ -1,0 +1,130 @@
+openapi: 3.1.0
+info:
+  title: Foundry OS ingest API
+  version: 1.0.0
+  description: |
+    Resumable, verified upload of device recordings and retrieval of processing results.
+    Implemented today by tools/dev-ingest-server (test endpoint, never transcribes).
+    PROPOSED for implementation in Gitwork Foundry (docs-by-gitwork) under /api/os/v1,
+    authenticated with the existing per-user mobile JWT. See docs/api/foundry-integration.md.
+servers:
+  - url: http://{lanHost}:8787
+    description: Dev ingest server (debug builds only)
+    variables: { lanHost: { default: 127.0.0.1 } }
+  - url: https://foundry.gitwork.co.uk
+    description: Gitwork Foundry (not yet implemented)
+security:
+  - bearer: []
+paths:
+  /api/os/v1/uploads:
+    post:
+      summary: Create or resume an upload session
+      description: Idempotent on idempotencyKey. Replaying returns the same uploadId and the segments already verified.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateUploadRequest' }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/UploadSession' } } } }
+        '200': { description: Existing session for this key, content: { application/json: { schema: { $ref: '#/components/schemas/UploadSession' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/os/v1/uploads/{uploadId}/segments/{index}:
+    put:
+      summary: Upload one segment
+      parameters:
+        - { name: uploadId, in: path, required: true, schema: { type: string } }
+        - { name: index, in: path, required: true, schema: { type: integer, minimum: 0 } }
+        - { name: X-Content-SHA256, in: header, required: true, schema: { type: string, pattern: '^[a-f0-9]{64}$' }, description: Must equal the manifest hash and the body hash }
+      requestBody:
+        required: true
+        content: { audio/wav: { schema: { type: string, format: binary } } }
+      responses:
+        '201': { description: Verified and stored }
+        '200': { description: Already held (safe retry) }
+        '404': { description: Unknown or expired session. Client starts a new session with the same key. }
+        '413': { $ref: '#/components/responses/Error' }
+        '422': { description: Hash or size mismatch. Not retryable as-is. }
+  /api/os/v1/uploads/{uploadId}/complete:
+    post:
+      summary: Finish the upload and start processing
+      description: Idempotent. Returns the same jobId on repeat.
+      parameters: [ { name: uploadId, in: path, required: true, schema: { type: string } } ]
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { type: object, required: [jobId], properties: { jobId: { type: string } } } } } }
+        '409': { description: Segments missing }
+  /api/os/v1/jobs/{jobId}:
+    get:
+      summary: Processing status and result
+      parameters: [ { name: jobId, in: path, required: true, schema: { type: string } } ]
+      responses:
+        '200': { description: Status, content: { application/json: { schema: { $ref: '#/components/schemas/JobStatus' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: Error
+      content: { application/json: { schema: { type: object, required: [error], properties: { error: { type: string }, details: {} } } } }
+  schemas:
+    CreateUploadRequest:
+      type: object
+      required: [idempotencyKey, clientRecordingId, segments]
+      properties:
+        idempotencyKey: { type: string, description: 'Client-chosen, stable per recording, e.g. recording:<uuid>' }
+        clientRecordingId: { type: string, format: uuid }
+        title: { type: string, maxLength: 200 }
+        mode: { type: string, enum: [VOICE_NOTE, MEETING, INTERVIEW, BRAIN_DUMP, PRODUCT_IDEA, JOURNAL, DEV_INSTRUCTION, RESEARCH_QUESTION, GENERAL] }
+        workspaceId: { type: [string, 'null'] }
+        capturedAt: { type: integer, description: Epoch ms }
+        durationMs: { type: integer }
+        format:
+          type: object
+          properties:
+            container: { type: string, example: wav }
+            codec: { type: string, example: pcm_s16le }
+            sampleRateHz: { type: integer, example: 16000 }
+            channels: { type: integer, example: 1 }
+            bitsPerSample: { type: integer, example: 16 }
+        segments:
+          type: array
+          minItems: 1
+          maxItems: 2000
+          items:
+            type: object
+            required: [index, bytes, sha256]
+            properties:
+              index: { type: integer, minimum: 0 }
+              bytes: { type: integer, minimum: 1, maximum: 52428800 }
+              sha256: { type: string, pattern: '^[a-f0-9]{64}$' }
+              durationMs: { type: integer }
+    UploadSession:
+      type: object
+      required: [uploadId, recordingId, receivedSegments]
+      properties:
+        uploadId: { type: string }
+        recordingId: { type: string, description: Server id for the recording }
+        receivedSegments: { type: array, items: { type: integer } }
+    JobStatus:
+      type: object
+      required: [jobId, state]
+      properties:
+        jobId: { type: string }
+        state: { type: string, enum: [queued, processing, completed, failed] }
+        retryAfterMs: { type: integer }
+        error: { type: [string, 'null'] }
+        result:
+          type: [object, 'null']
+          description: Generated fields are optional. A destination that cannot transcribe returns a receipt only.
+          required: [title, summary, processedBy, verifiedSegments, totalBytes]
+          properties:
+            title: { type: string }
+            summary: { type: string }
+            processedBy: { type: string }
+            verifiedSegments: { type: integer }
+            totalBytes: { type: integer }
+            transcript: { type: [string, 'null'] }
+            actionItems: { type: array, items: { type: string } }
+            notes: { type: array, items: { type: string } }
