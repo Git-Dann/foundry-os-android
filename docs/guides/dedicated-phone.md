@@ -12,7 +12,10 @@ Locks the phone to Foundry with Android's lock-task mode. Android only lets an a
 2. Install the APK: `adb install app-release.apk`
 3. Make Foundry the device owner:
    ```sh
+   # release build
    adb shell dpm set-device-owner uk.co.gitwork.foundry.os/.FoundryDeviceAdmin
+   # debug build (package ends in .dev, class keeps the code namespace)
+   adb shell dpm set-device-owner uk.co.gitwork.foundry.os.dev/uk.co.gitwork.foundry.os.FoundryDeviceAdmin
    ```
 4. In Foundry: Settings → Dedicated phone → Lock to Foundry.
 
