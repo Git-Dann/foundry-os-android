@@ -61,11 +61,13 @@ class AgentApi(
         s.forEach { b.addPathSegment(it) }
         return b.build()
     }
-    private fun req(url: HttpUrl) = Request.Builder().url(url).header("Accept", "application/json").also { b -> token()?.let { b.header("Authorization", "Bearer $it") } }
+    private fun req(url: HttpUrl) = Request.Builder().url(url).header("Accept", "application/json")
     private suspend fun <T> get(url: HttpUrl, parse: (String) -> T) = exec(req(url).get().build(), parse)
     private suspend fun <T> post(url: HttpUrl, body: String, parse: (String) -> T) = exec(req(url).post(body.toRequestBody(jsonType)).build(), parse)
     private suspend fun <T> exec(r: Request, parse: (String) -> T): T = withContext(Dispatchers.IO) {
-        client.newCall(r).execute().use { res ->
+        // Bearer added here, on IO: fetching it may refresh over the network.
+        val signed = token()?.let { r.newBuilder().header("Authorization", "Bearer $it").build() } ?: r
+        client.newCall(signed).execute().use { res ->
             val body = res.body.string()
             if (!res.isSuccessful) throw IngestHttpException(res.code, body.take(200))
             parse(body)

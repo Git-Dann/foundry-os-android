@@ -84,6 +84,7 @@ fun AgentsScreen(container: AppContainer) {
     LazyColumn(contentPadding = PaddingValues(FoundrySpacing.md), verticalArrangement = Arrangement.spacedBy(FoundrySpacing.sm)) {
         item { PageTitle("Agents", subtitle = "Ask your own machines to do named jobs. Nothing runs until you approve the exact command here.") }
         error?.let { item { Text(it, style = FoundryType.bodySm, color = c.dangerText) } }
+        if (container.foundryReady) item { RegisterHostCard(container) }
 
         item {
             WidgetCard(number = 1, title = "Hosts", trailing = { FoundryButton("Refresh", { scope.launch { refreshHosts() } }, variant = ButtonVariant.TERTIARY) }) {
@@ -178,6 +179,34 @@ private fun SessionCard(s: AgentSession, number: Int, onDecide: (Boolean) -> Uni
                     modifier = Modifier.fillMaxWidth().background(c.surface1, RoundedCornerShape(FoundryRadius.sm)).padding(FoundrySpacing.sm))
             }
             if (!s.isFinished && !s.awaitingDecision) FoundryButton("Cancel", onCancel, variant = ButtonVariant.TERTIARY, modifier = Modifier.padding(top = 4.dp))
+        }
+    }
+}
+
+/** Foundry issues each machine its own token. It is shown once here and never stored on the phone. */
+@Composable
+private fun RegisterHostCard(container: AppContainer) {
+    val c = FoundryTheme.colors
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf("") }
+    var issued by remember { mutableStateOf<uk.co.gitwork.foundry.core.sync.IssuedHost?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    WidgetCard(number = 0, title = "Add a machine") {
+        Column(verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
+            val i = issued
+            if (i == null) {
+                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Machine name", style = FoundryType.caption) },
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false), modifier = Modifier.fillMaxWidth())
+                FoundryButton("Create token", variant = ButtonVariant.PRIMARY, enabled = name.isNotBlank(), onClick = {
+                    scope.launch { runCatching { container.osApi.registerHost(name.trim()) }.onSuccess { issued = it; problem = null }.onFailure { problem = it.message } }
+                })
+            } else {
+                Text("Set these on ${i.name} for tools/agent-host. The token is shown once.", style = FoundryType.bodySm, color = c.text3)
+                Text("FOUNDRY_AGENT_HOST_ID=${i.hostId}\nFOUNDRY_AGENT_HOST_TOKEN=${i.token}", style = FoundryType.dataLabel, color = c.text1,
+                    modifier = Modifier.background(c.surface1, RoundedCornerShape(FoundryRadius.sm)).padding(FoundrySpacing.xs))
+                FoundryButton("Done", variant = ButtonVariant.SECONDARY, onClick = { issued = null; name = "" })
+            }
+            problem?.let { Text(it, style = FoundryType.bodySm, color = c.dangerText) }
         }
     }
 }

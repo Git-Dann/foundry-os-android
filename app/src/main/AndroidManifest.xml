@@ -24,7 +24,40 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- "Sign in with Foundry" comes back here: <applicationId>:/oauth/callback. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${applicationId}" android:path="/oauth/callback" />
+            </intent-filter>
         </activity>
+
+        <!-- Launcher mode (dedicated phone): off until switched on in Settings, then the person
+             chooses Foundry as their home app. Disabling it gives the home screen back. -->
+        <activity-alias
+            android:name=".HomeAlias"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Device owner on the dedicated phone only, set once over adb (docs/guides/dedicated-phone.md).
+             Lets Foundry pin itself (kiosk) and keep the phone to allowed apps. Inert otherwise. -->
+        <receiver
+            android:name=".FoundryDeviceAdmin"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data android:name="android.app.device_admin" android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Quick Settings tile: opens Capture and starts recording from that explicit tap. -->
         <service

@@ -2,10 +2,10 @@
 // Run: node --test tools/agent-host/host.test.mjs
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildArgv, validateAction, createHost, display } from "./host.mjs";
+import { buildArgv, validateAction, createHost, display, loadConfig } from "./host.mjs";
 
 process.env.DEV_INGEST_TOKEN = "phone-token";
 process.env.DEV_AGENT_HOST_TOKEN = "host-token";
@@ -90,4 +90,13 @@ test("invalid device input is rejected by the host before approval", async () =>
 test("unknown action is refused by the relay", async () => {
   const r = await phone("POST", "/sessions", { idempotencyKey: "k4", hostId: "test-host", action: "rm" });
   assert.equal(r.status, 422);
+});
+
+test("Foundry-issued host id and URL override the config file", () => {
+  const p = join(mkdtempSync(join(tmpdir(), "cfg-")), "c.json");
+  writeFileSync(p, JSON.stringify({ hostId: "local", name: "Mac", relay: "http://x", actions: [{ id: "echo", argv: ["echo"] }] }));
+  assert.equal(loadConfig(p, {}).hostId, "local");
+  const c = loadConfig(p, { FOUNDRY_AGENT_HOST_ID: "h_123", FOUNDRY_URL: "https://f.example" });
+  assert.equal(c.hostId, "h_123");
+  assert.equal(c.relay, "https://f.example");
 });

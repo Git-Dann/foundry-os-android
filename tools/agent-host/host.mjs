@@ -16,8 +16,12 @@ const SEND_TAIL = 8 * 1024;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
-export function loadConfig(path) {
+// Foundry issues the host id with its token (phone: Settings → Remote agents → Add a machine);
+// the environment wins over the file so the same config works against the dev relay and Foundry.
+export function loadConfig(path, env = process.env) {
   const c = JSON.parse(readFileSync(path, "utf8"));
+  if (env.FOUNDRY_AGENT_HOST_ID) c.hostId = env.FOUNDRY_AGENT_HOST_ID;
+  if (env.FOUNDRY_URL) c.relay = env.FOUNDRY_URL;
   if (!c.hostId || !c.name || !c.relay || !Array.isArray(c.actions)) throw new Error("config needs hostId, name, relay and actions");
   for (const a of c.actions) validateAction(a);
   return c;

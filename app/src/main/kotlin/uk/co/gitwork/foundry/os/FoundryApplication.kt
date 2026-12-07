@@ -11,6 +11,8 @@ import uk.co.gitwork.foundry.core.audio.CaptureEngineProvider
 import uk.co.gitwork.foundry.core.database.FoundryDatabase
 import uk.co.gitwork.foundry.core.device.AndroidDeviceProfiler
 import uk.co.gitwork.foundry.core.sync.AgentApi
+import uk.co.gitwork.foundry.core.sync.FoundryAuth
+import uk.co.gitwork.foundry.core.sync.OsApi
 import uk.co.gitwork.foundry.core.sync.HttpIngestApi
 import uk.co.gitwork.foundry.core.sync.OutboxProcessor
 import uk.co.gitwork.foundry.core.sync.OutboxRepository
@@ -29,11 +31,18 @@ class AppContainer(app: Application) {
     val captureEngine = CaptureEngine(app, database.recordings())
     val secrets = SecretStore(app)
     val syncSettings = SyncSettings(app, secrets)
+    /** "Sign in with Foundry". The redirect is this build's own scheme, so debug and release differ. */
+    val foundryAuth = FoundryAuth(secrets, redirectUri = "${app.packageName}:/oauth/callback")
     @Volatile private var cachedEndpoint = ""
     @Volatile private var cachedName = "Dev ingest server"
-    val ingestApi = HttpIngestApi(baseUrl = { cachedEndpoint }, token = { syncSettings.token() })
-    /** Same relay address and device token as ingest; the relay gives host machines a separate token. */
-    val agentApi = AgentApi(baseUrl = { cachedEndpoint }, token = { syncSettings.token() })
+    @Volatile private var cachedFoundry = false
+    /** Signed in with Foundry → a live OAuth token (refreshed as needed); otherwise the dev token. */
+    private val bearer: () -> String? = { if (cachedFoundry) foundryAuth.accessToken() else syncSettings.token() }
+    val ingestApi = HttpIngestApi(baseUrl = { cachedEndpoint }, token = bearer)
+    /** Same address and device token as ingest; Foundry gives host machines their own tokens. */
+    val agentApi = AgentApi(baseUrl = { cachedEndpoint }, token = bearer)
+    /** Meetings, assistant, memory, briefings: Foundry only. */
+    val osApi = OsApi(baseUrl = { cachedEndpoint }, token = bearer)
     val outboxRepository = OutboxRepository(database.outbox(), database.recordings())
     val outboxProcessor = OutboxProcessor(
         outbox = database.outbox(),
@@ -49,7 +58,11 @@ class AppContainer(app: Application) {
         val c = syncSettings.current()
         cachedEndpoint = c.endpoint
         cachedName = c.destinationName
+        cachedFoundry = c.foundry
     }
+
+    /** True when the assistant and processed meetings are available (signed in with Foundry). */
+    val foundryReady: Boolean get() = cachedFoundry && cachedEndpoint.isNotBlank()
 
     companion object { const val DEFAULT_DESTINATION_ID = "dev-ingest" }
 }

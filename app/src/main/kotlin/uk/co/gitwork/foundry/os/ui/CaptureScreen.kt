@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -105,13 +106,23 @@ fun CaptureScreen(container: AppContainer, autoStart: Boolean, onOpenRecording: 
         if (granted[Manifest.permission.RECORD_AUDIO] == true) { permissionDenied = false; startRecording() }
         else permissionDenied = true
     }
-    val requestAndStart = {
+    var askConsent by remember { mutableStateOf(false) }
+    val requestPermsAndStart = {
         val needed = buildList {
             add(Manifest.permission.RECORD_AUDIO)
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
         }.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
         if (needed.isEmpty()) startRecording() else permissions.launch(needed.toTypedArray())
     }
+    // Recording other people: confirm everyone knows before the mic opens.
+    val requestAndStart = { if (mode == CaptureMode.MEETING || mode == CaptureMode.INTERVIEW) askConsent = true else requestPermsAndStart() }
+    if (askConsent) AlertDialog(
+        onDismissRequest = { askConsent = false },
+        title = { Text("Everyone OK with recording?", style = FoundryType.heading5) },
+        text = { Text("Tell the people you're with that this is being recorded and will be transcribed. Only start if they agree.", style = FoundryType.bodySm) },
+        confirmButton = { FoundryButton("They've agreed", variant = ButtonVariant.PRIMARY, onClick = { askConsent = false; requestPermsAndStart() }) },
+        dismissButton = { FoundryButton("Cancel", variant = ButtonVariant.TERTIARY, onClick = { askConsent = false }) },
+    )
 
     LaunchedEffect(autoStart) { if (autoStart && status !is CaptureStatus.Active) requestAndStart() }
 

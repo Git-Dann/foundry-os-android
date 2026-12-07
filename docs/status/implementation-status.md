@@ -35,7 +35,7 @@ Updated 2026-12-04. "Verified" means a test exercised it. "Untested on device" m
 | Show it in the inbox | Built; inbox write verified |
 
 ## Experimental / not started
-Launcher (B), dedicated device (C), system distribution (D), hardware (E), Foundry sign-in, Foundry ingest endpoints, local transcription, intelligence providers, Agent SDK streaming with per-tool approvals, Foundry-issued agent credentials, memory and search, sound pack, trimming/export/sharing, capture templates, microphone selection, Bluetooth input handling, consent workflow, telemetry, release signing, baseline profiles and benchmarks.
+System distribution (D), hardware (E), local transcription on the phone, Agent SDK streaming with per-tool approvals, sound pack, trimming/export/sharing, capture templates, microphone selection, Bluetooth input handling, telemetry, release signing, baseline profiles and benchmarks.
 
 ## Remote agents, step one (2026-12-04)
 | Item | Status | Evidence |
@@ -45,3 +45,18 @@ Launcher (B), dedicated device (C), system distribution (D), hardware (E), Found
 | Agents screen on device | Built, not yet run on a device | `app/.../ui/AgentsScreen.kt`, `AgentApiTest` |
 | Agent sessions persisted on device | Not done | Sessions live in memory; reopen the screen and they're gone (relay keeps them) |
 | Approval notifications when app is closed | Not done | Needs push or a foreground poller |
+
+## Foundry connection and assistant (2026-12-07)
+Built and unit-tested; not yet run on a device or against a deployed Foundry (backend PRs are drafts).
+
+| Item | Status | Evidence |
+|---|---|---|
+| Sign in with Foundry (OAuth PKCE, refresh, revoke) | Built | `FoundryAuth.kt`, `FoundryAuthTest` (RFC 7636 vector) |
+| Meetings from Foundry: summary, decisions, action items (tick off), people, dates, follow-ups, open questions, transcript with speakers | Built | `MeetingScreen.kt`, `InboxScreen.kt`, `OsApi.kt` |
+| Assistant chat with approve/decline and phone actions | Built | `AssistantScreen.kt` |
+| Memory (view, add, forget) | Built | Settings → Assistant |
+| Morning briefing, opt-in | Built | `BriefingWorker.kt`, `BriefingScheduleTest` |
+| Consent prompt for Meeting and Interview modes | Built | `CaptureScreen.kt` |
+| Launcher mode and kiosk (device owner) | Built | `DedicatedPhone.kt`, `docs/guides/dedicated-phone.md` |
+| Foundry-issued agent host tokens | Built | Agents → Add a machine; `tools/agent-host` reads `FOUNDRY_AGENT_HOST_ID` |
+| Lint | Not run | lint-gradle isn't in the offline cache here; CI runs it |

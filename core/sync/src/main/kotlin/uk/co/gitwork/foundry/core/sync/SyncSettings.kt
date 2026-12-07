@@ -17,8 +17,17 @@ data class SyncConfig(
     val destinationName: String,
     val wifiOnly: Boolean,
     val hasToken: Boolean,
+    /** Signed in with Foundry (OAuth): the token comes from [FoundryAuth], not a pasted one. */
+    val foundry: Boolean = false,
 ) {
-    val isConfigured: Boolean get() = endpoint.isNotBlank() && hasToken
+    val isConfigured: Boolean get() = endpoint.isNotBlank() && (hasToken || foundry)
+
+    /** Why sync can't run, in words for the UI, or null when it can. */
+    val notReadyReason: String? get() = when {
+        endpoint.isBlank() -> "Sign in with Foundry, or set a dev endpoint, first."
+        !hasToken && !foundry -> "Add an access token, or sign in with Foundry."
+        else -> null
+    }
 }
 
 /**
@@ -29,6 +38,7 @@ class SyncSettings(private val context: Context, private val secrets: SecretStor
     private val endpointKey = stringPreferencesKey("endpoint")
     private val nameKey = stringPreferencesKey("destination_name")
     private val wifiKey = booleanPreferencesKey("wifi_only")
+    private val foundryKey = booleanPreferencesKey("foundry")
 
     val config: Flow<SyncConfig> = context.syncStore.data.map {
         SyncConfig(
@@ -36,6 +46,7 @@ class SyncSettings(private val context: Context, private val secrets: SecretStor
             destinationName = it[nameKey] ?: "Dev ingest server",
             wifiOnly = it[wifiKey] ?: false,
             hasToken = secrets.get(TOKEN) != null,
+            foundry = it[foundryKey] ?: false,
         )
     }
 
@@ -48,6 +59,20 @@ class SyncSettings(private val context: Context, private val secrets: SecretStor
             it[wifiKey] = wifiOnly
         }
         if (token != null) secrets.put(TOKEN, token.trim())
+    }
+
+    /** After "Sign in with Foundry" succeeds: sync goes to Foundry with the OAuth token. */
+    suspend fun useFoundry(baseUrl: String) {
+        context.syncStore.edit {
+            it[endpointKey] = baseUrl.trimEnd('/')
+            it[nameKey] = "Foundry"
+            it[foundryKey] = true
+        }
+    }
+
+    /** Signed out: back to the dev token, if one is saved. */
+    suspend fun leaveFoundry() {
+        context.syncStore.edit { it[foundryKey] = false; it[nameKey] = "Dev ingest server" }
     }
 
     fun token(): String? = secrets.get(TOKEN)

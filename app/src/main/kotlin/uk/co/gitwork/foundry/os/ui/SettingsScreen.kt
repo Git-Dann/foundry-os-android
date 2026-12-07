@@ -1,5 +1,7 @@
 package uk.co.gitwork.foundry.os.ui
 
+import android.content.Intent
+import android.net.Uri
 import android.os.StatFs
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,7 +33,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.ExistingWorkPolicy
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import uk.co.gitwork.foundry.core.sync.Memory
+import uk.co.gitwork.foundry.os.BriefingWorker
+import uk.co.gitwork.foundry.os.DedicatedPhone
 import uk.co.gitwork.foundry.core.sync.SyncScheduler
 import uk.co.gitwork.foundry.designsystem.FoundryTheme
 import uk.co.gitwork.foundry.designsystem.components.ButtonVariant
@@ -46,7 +54,7 @@ import uk.co.gitwork.foundry.designsystem.tokens.FoundryType
 import uk.co.gitwork.foundry.os.AppContainer
 
 @Composable
-fun SettingsScreen(container: AppContainer) {
+fun SettingsScreen(container: AppContainer, signInResult: MutableStateFlow<String?>, onAgents: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val c = FoundryTheme.colors
@@ -60,19 +68,60 @@ fun SettingsScreen(container: AppContainer) {
     val profile = remember { runCatching { container.deviceProfiler.profile() }.getOrNull() }
     val freeBytes = remember { StatFs(context.filesDir.path).availableBytes }
 
-    LaunchedEffect(Unit) {
+    var foundry by remember { mutableStateOf(false) }
+    var notReady by remember { mutableStateOf<String?>(null) }
+    var foundryUrl by remember { mutableStateOf(DEFAULT_FOUNDRY) }
+    val signIn by signInResult.collectAsStateWithLifecycle()
+    val dedicated = remember { DedicatedPhone(context) }
+    var launcher by remember { mutableStateOf(dedicated.launcherMode) }
+    var briefing by remember { mutableStateOf(BriefingWorker.isOn(context)) }
+    var memories by remember { mutableStateOf<List<Memory>>(emptyList()) }
+    var newMemory by remember { mutableStateOf("") }
+
+    suspend fun load() {
         val cfg = container.syncSettings.current()
         endpoint = cfg.endpoint; name = cfg.destinationName; wifiOnly = cfg.wifiOnly; hasToken = cfg.hasToken
+        foundry = cfg.foundry; notReady = cfg.notReadyReason
+        if (cfg.foundry) foundryUrl = cfg.endpoint
+        if (container.foundryReady) runCatching { container.osApi.memories() }.onSuccess { memories = it }
     }
+    LaunchedEffect(signIn) { load() }
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(FoundrySpacing.md), verticalArrangement = Arrangement.spacedBy(FoundrySpacing.sm)) {
         PageTitle("Settings")
 
-        WidgetCard(1, "Sync destination", trailing = {
+        Section("Account")
+        WidgetCard(1, "Foundry", trailing = { StatusBadge(if (foundry) "Signed in" else "Not signed in", if (foundry) Tone.SUCCESS else Tone.NEUTRAL) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
+                signIn?.let { Text(it, style = FoundryType.bodySm, color = c.text2) }
+                if (foundry) {
+                    Text("Recordings sync to $foundryUrl. The assistant, meetings and briefings use this account.", style = FoundryType.bodySm, color = c.text3)
+                    FoundryButton("Sign out", onClick = {
+                        scope.launch {
+                            withContext(Dispatchers.IO) { container.foundryAuth.signOut() }
+                            container.syncSettings.leaveFoundry(); container.refreshSyncConfigCache()
+                            signInResult.value = "Signed out."
+                        }
+                    })
+                } else {
+                    Text("Sign in with your Foundry account. The app gets a short-lived token; no password or API key is stored.", style = FoundryType.bodySm, color = c.text3)
+                    Field("Foundry address", foundryUrl, { foundryUrl = it }, DEFAULT_FOUNDRY, KeyboardType.Uri)
+                    FoundryButton("Sign in with Foundry", variant = ButtonVariant.PRIMARY, enabled = foundryUrl.startsWith("https://"), onClick = {
+                        val url = container.foundryAuth.beginSignIn(foundryUrl.trim())
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                            .onFailure { signInResult.value = "No browser available to sign in." }
+                    })
+                }
+            }
+        }
+
+        Section("Sync")
+
+        if (!foundry) WidgetCard(2, "Developer server", trailing = {
             StatusBadge(if (endpoint.isNotBlank() && hasToken) "Configured" else "Not set", if (endpoint.isNotBlank() && hasToken) Tone.SUCCESS else Tone.WARNING)
         }) {
             Column(verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
-                Text("Where queued recordings are sent. Only the dev ingest server implements this contract today; Foundry support is proposed in docs/api.",
+                Text("For testing against tools/dev-ingest instead of Foundry.",
                     style = FoundryType.bodySm, color = c.text3)
                 Field("Endpoint", endpoint, { endpoint = it }, "https://… or http://192.168.x.x:8787 (debug builds only)", KeyboardType.Uri)
                 Field("Name", name, { name = it }, "Dev ingest server")
@@ -93,16 +142,18 @@ fun SettingsScreen(container: AppContainer) {
                             saved = "Saved."
                         }
                     })
-                    FoundryButton("Sync now", enabled = endpoint.isNotBlank() && hasToken, onClick = {
-                        SyncScheduler.schedule(context, wifiOnly, policy = ExistingWorkPolicy.REPLACE)
-                        saved = "Sync requested. It runs when the network and battery allow."
-                    })
                 }
-                saved?.let { Text(it, style = FoundryType.bodySm, color = c.text3) }
             }
         }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
+            FoundryButton("Sync now", enabled = notReady == null, onClick = {
+                SyncScheduler.schedule(context, wifiOnly, policy = ExistingWorkPolicy.REPLACE)
+                saved = "Sync requested. It runs when the network and battery allow."
+            })
+            Text(saved ?: notReady ?: "", style = FoundryType.bodySm, color = c.text3, modifier = Modifier.weight(1f))
+        }
 
-        WidgetCard(2, "Outbox") {
+        WidgetCard(3, "Outbox") {
             Column(verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xxs)) {
                 if (ops.isEmpty()) Text("Empty.", style = FoundryType.bodySm, color = c.text3)
                 ops.take(20).forEach { op ->
@@ -117,7 +168,54 @@ fun SettingsScreen(container: AppContainer) {
             }
         }
 
-        if (profile != null) WidgetCard(3, "Device capabilities") {
+        if (foundry) {
+            Section("Assistant")
+            WidgetCard(4, "Morning briefing") {
+                Toggle("A daily summary at 7:30 of what's due and what changed", briefing) { briefing = it; BriefingWorker.set(context, it) }
+            }
+            WidgetCard(5, "What Foundry remembers about you") {
+                Column(verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
+                    if (memories.isEmpty()) Text("Nothing yet. Say “remember …” to the assistant, or add one here.", style = FoundryType.bodySm, color = c.text3)
+                    memories.forEach { m ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(m.text, style = FoundryType.bodySm, color = c.text1, modifier = Modifier.weight(1f))
+                            FoundryButton("Forget", variant = ButtonVariant.TERTIARY, onClick = {
+                                scope.launch { runCatching { container.osApi.deleteMemory(m.id) }.onSuccess { memories = memories - m } }
+                            })
+                        }
+                    }
+                    Field("Add a memory", newMemory, { newMemory = it }, "I prefer calls in the morning")
+                    FoundryButton("Add", enabled = newMemory.isNotBlank(), onClick = {
+                        scope.launch { runCatching { container.osApi.addMemory(newMemory.trim()) }.onSuccess { memories = listOf(it) + memories; newMemory = "" } }
+                    })
+                }
+            }
+            Section("Remote agents")
+            WidgetCard(6, "Your machines") {
+                Column(verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
+                    Text("Ask your own computers to do named jobs. Nothing runs until you approve the exact command.", style = FoundryType.bodySm, color = c.text3)
+                    FoundryButton("Open agents", onClick = onAgents)
+                }
+            }
+        }
+
+        Section("Dedicated phone")
+        WidgetCard(7, "Foundry as the home screen") {
+            Column(verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
+                Toggle("Offer Foundry as a launcher. Pick it when Android asks.", launcher) { dedicated.setLauncherMode(it); launcher = it }
+                val activity = context as? android.app.Activity
+                if (dedicated.isDeviceOwner && activity != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
+                        FoundryButton("Lock to Foundry", onClick = { dedicated.startKiosk(activity) })
+                        FoundryButton("Unlock", variant = ButtonVariant.TERTIARY, onClick = { dedicated.stopKiosk(activity) })
+                    }
+                } else Text("Kiosk lock needs Foundry set as device owner over adb on a freshly reset phone. See docs/guides/dedicated-phone.md.",
+                    style = FoundryType.caption, color = c.text4)
+            }
+        }
+
+        Section("Device")
+        if (profile != null) WidgetCard(8, "Device capabilities") {
             Column(verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xxs)) {
                 Text("${profile.manufacturer} ${profile.model} · ${profile.platformVersion}", style = FoundryType.bodyMdMedium, color = c.text1)
                 Text("Class ${profile.deviceClass} · ${profile.abis.joinToString()} · RAM ${formatBytes(profile.totalRamBytes)}", style = FoundryType.dataLabel, color = c.text4)
@@ -132,6 +230,24 @@ fun SettingsScreen(container: AppContainer) {
                     style = FoundryType.caption, color = c.text4, modifier = Modifier.padding(top = 4.dp))
             }
         }
+    }
+}
+
+
+private const val DEFAULT_FOUNDRY = "https://foundry.gitwork.co.uk"
+
+@Composable
+private fun Section(title: String) {
+    Text(title.uppercase(), style = FoundryType.dataLabel, color = FoundryTheme.colors.text4, modifier = Modifier.padding(top = FoundrySpacing.sm))
+}
+
+@Composable
+private fun Toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    val c = FoundryTheme.colors
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = FoundryType.bodyMd, color = c.text1, modifier = Modifier.weight(1f))
+        Switch(on, onChange, modifier = Modifier.semantics { stateDescription = if (on) "On" else "Off" },
+            colors = SwitchDefaults.colors(checkedTrackColor = c.brand))
     }
 }
 

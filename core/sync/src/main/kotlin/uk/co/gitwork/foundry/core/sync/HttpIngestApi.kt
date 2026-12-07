@@ -54,15 +54,15 @@ class HttpIngestApi(
     }
 
     private fun authed(url: HttpUrl): Request.Builder {
-        val b = Request.Builder().url(url).header("Accept", "application/json")
-        token()?.let { b.header("Authorization", "Bearer $it") }
-        return b
+        // The bearer is added in call(), on the IO dispatcher: fetching it may refresh over the network.
+        return Request.Builder().url(url).header("Accept", "application/json")
     }
 
     private fun post(url: HttpUrl, body: String) = authed(url).post(body.toRequestBody(jsonType)).build()
 
     private suspend fun <T> call(request: Request, parse: (String) -> T): T = withContext(Dispatchers.IO) {
-        client.newCall(request).execute().use { res: Response ->
+        val signed = token()?.let { request.newBuilder().header("Authorization", "Bearer $it").build() } ?: request
+        client.newCall(signed).execute().use { res: Response ->
             val body = res.body.string()
             if (!res.isSuccessful) throw IngestHttpException(res.code, errorMessage(body))
             parse(body)

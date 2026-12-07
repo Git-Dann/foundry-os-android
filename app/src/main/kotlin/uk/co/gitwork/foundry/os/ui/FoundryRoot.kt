@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -31,19 +33,19 @@ import uk.co.gitwork.foundry.os.MainActivity
 
 /**
  * Top-level destinations. Only surfaces that work are listed (spec §38: no non-functional
- * UI). Intelligence, Projects, Agents and Memory join this list as they ship; the route
+ * UI). Remote agents live under Settings. Projects and Memory join this list as they ship; the route
  * table is the extension point, not a hard-coded layout.
  */
 enum class Destination(val route: String, val label: String, val mark: String) {
     HOME("home", "Home", "01"),
     CAPTURE("capture", "Capture", "02"),
     INBOX("inbox", "Inbox", "03"),
-    AGENTS("agents", "Agents", "04"),
+    ASSISTANT("assistant", "Assistant", "04"),
     SETTINGS("settings", "Settings", "05"),
 }
 
 @Composable
-fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String?>) {
+fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String?>, signInResult: MutableStateFlow<String?>) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val unread by container.database.inbox().observeUnread().collectAsStateWithLifecycle(0)
@@ -60,6 +62,8 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
         when (request) {
             MainActivity.ACTION_START_CAPTURE -> go("${Destination.CAPTURE.route}?autostart=true")
             MainActivity.ACTION_OPEN_CAPTURE -> go(Destination.CAPTURE.route)
+            MainActivity.ACTION_OPEN_SETTINGS -> go(Destination.SETTINGS.route)
+            MainActivity.ACTION_OPEN_ASSISTANT -> go(Destination.ASSISTANT.route)
         }
         if (request != null) launchRequests.value = null
     }
@@ -77,7 +81,11 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
                             onClick = { go(d.route) },
                             icon = {
                                 if (d == Destination.INBOX && unread > 0) {
-                                    BadgedBox(badge = { Badge(containerColor = c.brand) { Text("$unread") } }) {
+                                    BadgedBox(badge = {
+                                        Badge(containerColor = c.brand, modifier = Modifier.offset(x = 6.dp, y = (-2).dp)) {
+                                            Text(if (unread > 9) "9+" else "$unread", style = FoundryType.caption)
+                                        }
+                                    }) {
                                         Text(d.mark, style = FoundryType.dataLabel)
                                     }
                                 } else Text(d.mark, style = FoundryType.dataLabel)
@@ -105,9 +113,15 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
                     val auto = entry.arguments?.getString("autostart") == "true"
                     CaptureScreen(container, autoStart = auto, onOpenRecording = { nav.navigate("recording/$it") })
                 }
-                composable(Destination.INBOX.route) { InboxScreen(container, onOpenRecording = { nav.navigate("recording/$it") }) }
-                composable(Destination.AGENTS.route) { AgentsScreen(container) }
-                composable(Destination.SETTINGS.route) { SettingsScreen(container) }
+                composable(Destination.INBOX.route) {
+                    InboxScreen(container, onOpenRecording = { nav.navigate("recording/$it") }, onOpenMeeting = { nav.navigate("meeting/$it") })
+                }
+                composable(Destination.ASSISTANT.route) { AssistantScreen(container, onRecord = { go("${Destination.CAPTURE.route}?autostart=true") }) }
+                composable(Destination.SETTINGS.route) { SettingsScreen(container, signInResult, onAgents = { nav.navigate("agents") }) }
+                composable("agents") { AgentsScreen(container) }
+                composable("meeting/{id}") { entry ->
+                    MeetingScreen(container, entry.arguments?.getString("id").orEmpty(), onBack = { nav.popBackStack() })
+                }
                 composable("recording/{id}") { entry ->
                     RecordingScreen(container, entry.arguments?.getString("id").orEmpty(), onBack = { nav.popBackStack() })
                 }
