@@ -51,6 +51,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 @Serializable data class Memories(val memories: List<Memory> = emptyList())
 @Serializable data class IssuedHost(val hostId: String, val name: String, val token: String)
 
+@Serializable data class PushConfig(val vapidPublicKey: String? = null)
+@Serializable private data class PushBody(val endpoint: String, val p256dh: String, val auth: String)
+@Serializable private data class EndpointBody(val endpoint: String)
 @Serializable private data class ChatBody(val messages: List<ChatTurn>)
 @Serializable private data class ApproveBody(val approve: Boolean)
 @Serializable private data class DoneBody(val done: Boolean)
@@ -88,6 +91,12 @@ class OsApi(
     suspend fun registerHost(name: String): IssuedHost =
         send("POST", url("agent", "hosts"), json.encodeToString(NameBody.serializer(), NameBody(name))) { json.decodeFromString(IssuedHost.serializer(), it) }
     suspend fun revokeHost(hostId: String) = send("DELETE", url("agent", "hosts", hostId)) { }
+
+    suspend fun pushConfig(): PushConfig = send("GET", url("push")) { json.decodeFromString(PushConfig.serializer(), it) }
+    suspend fun registerPush(endpoint: String, p256dh: String, auth: String) =
+        send("POST", url("push"), json.encodeToString(PushBody.serializer(), PushBody(endpoint, p256dh, auth))) { }
+    suspend fun unregisterPush(endpoint: String) =
+        send("DELETE", url("push"), json.encodeToString(EndpointBody.serializer(), EndpointBody(endpoint))) { }
 
     private fun url(vararg s: String): HttpUrl {
         val b = baseUrl().trimEnd('/').toHttpUrl().newBuilder().addPathSegments("api/os/v1")

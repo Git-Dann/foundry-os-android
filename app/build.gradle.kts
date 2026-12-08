@@ -1,3 +1,4 @@
+import java.security.MessageDigest
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -11,6 +12,7 @@ android {
 
     defaultConfig {
         applicationId = "uk.co.gitwork.foundry.os"
+        ndk { abiFilters += "arm64-v8a" } // Pixel; debug adds the emulator
         minSdk = 29
         targetSdk = 37
         versionCode = 1
@@ -27,17 +29,32 @@ android {
             keyPassword = "android"
         }
     }
+    // Release signing comes from the environment (a local shell or CI secrets), never the repo.
+    // See docs/guides/release-signing.md. Without it, assembleRelease builds an unsigned APK.
+    val keystore = System.getenv("FOUNDRY_KEYSTORE")?.let(::file)?.takeIf { it.exists() }
+    if (keystore != null) {
+        signingConfigs.create("release") {
+            storeFile = keystore
+            storePassword = System.getenv("FOUNDRY_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("FOUNDRY_KEY_ALIAS") ?: "foundry"
+            keyPassword = System.getenv("FOUNDRY_KEY_PASSWORD") ?: System.getenv("FOUNDRY_KEYSTORE_PASSWORD")
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+    }
+
     buildTypes {
         debug {
             signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".dev"
+            ndk { abiFilters += "x86_64" }
             versionNameSuffix = "-dev"
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signing is configured outside the repo (CI secrets). No keys are committed.
+            if (keystore != null) signingConfig = signingConfigs.getByName("release")
         }
     }
 
@@ -48,7 +65,27 @@ android {
     buildFeatures { compose = true }
 }
 
+// sherpa-onnx (on-phone transcription benchmark) is published only as a GitHub release AAR. It is
+// downloaded once into third_party/ and checked against a pinned SHA-256 before every build.
+val sherpaVersion = "2.0.2"
+val sherpaSha256 = "6420cfb86c2ef8462dadd77b2202b7430487bdfb2bc715e9ce2864871209a80e"
+val sherpaAar = rootProject.file("third_party/sherpa-onnx-$sherpaVersion.aar")
+val fetchSherpa by tasks.registering {
+    outputs.file(sherpaAar)
+    doLast {
+        fun sha(f: File) = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+        if (!sherpaAar.exists() || sha(sherpaAar) != sherpaSha256) {
+            sherpaAar.parentFile.mkdirs()
+            uri("https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaVersion/sherpa-onnx-$sherpaVersion.aar")
+                .toURL().openStream().use { input -> sherpaAar.outputStream().use { input.copyTo(it) } }
+            check(sha(sherpaAar) == sherpaSha256) { "sherpa-onnx AAR checksum mismatch; refusing to build" }
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(fetchSherpa) }
+
 dependencies {
+    implementation(files(sherpaAar))
     implementation(project(":core:model"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:database"))
@@ -62,6 +99,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.work.runtime)
+    implementation(libs.unifiedpush.connector)
     testImplementation(libs.junit)
     implementation(libs.kotlinx.coroutines.android)
     debugImplementation(libs.compose.ui.tooling)

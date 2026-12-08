@@ -70,7 +70,8 @@ class AppContainer(app: Application) {
 class FoundryApplication : Application(), CaptureEngineProvider, SyncDependencies {
     lateinit var container: AppContainer
         private set
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** Outlives screens: background work started by services (push registration). */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override val captureEngine get() = container.captureEngine
     override val captureActivityIntent: Intent

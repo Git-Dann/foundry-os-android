@@ -11,3 +11,4 @@ node_modules/
 *.jks
 tools/dev-ingest-server/data/
 !app/debug.keystore
+third_party/

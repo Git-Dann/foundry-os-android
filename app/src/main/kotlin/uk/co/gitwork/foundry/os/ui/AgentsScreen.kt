@@ -60,7 +60,9 @@ fun AgentsScreen(container: AppContainer) {
     var selectedHost by remember { mutableStateOf<String?>(null) }
     var selectedAction by remember { mutableStateOf<String?>(null) }
     val params = remember { mutableStateMapOf<String, String>() }
-    val sessionIds = remember { mutableStateListOf<String>() }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Session ids survive leaving the screen and restarts; the sessions themselves come from the server.
+    val sessionIds = remember { mutableStateListOf<String>().apply { addAll(RecentSessions.load(context)) } }
     val sessions = remember { mutableStateMapOf<String, AgentSession>() }
     var busy by remember { mutableStateOf(false) }
 
@@ -127,7 +129,7 @@ fun AgentsScreen(container: AppContainer) {
                             scope.launch {
                                 runCatching {
                                     api.create(CreateAgentSession("agent:${UUID.randomUUID()}", host.hostId, a.id, a.params.associate { it.name to params[it.name].orEmpty() }))
-                                }.onSuccess { s -> sessions[s.id] = s; sessionIds.add(0, s.id); params.clear(); error = null }
+                                }.onSuccess { s -> sessions[s.id] = s; sessionIds.add(0, s.id); RecentSessions.save(context, sessionIds); params.clear(); error = null }
                                     .onFailure { error = "Could not queue: ${it.message?.take(120)}" }
                                 busy = false
                             }
@@ -209,4 +211,16 @@ private fun RegisterHostCard(container: AppContainer) {
             problem?.let { Text(it, style = FoundryType.bodySm, color = c.dangerText) }
         }
     }
+}
+
+/** The last few agent session ids, newest first. Only ids are kept on the phone. */
+internal object RecentSessions {
+    private const val KEY = "agent_sessions"
+    const val MAX = 20
+    fun load(context: android.content.Context): List<String> =
+        decode(context.getSharedPreferences("agents", android.content.Context.MODE_PRIVATE).getString(KEY, null))
+    fun save(context: android.content.Context, ids: List<String>) =
+        context.getSharedPreferences("agents", android.content.Context.MODE_PRIVATE).edit().putString(KEY, encode(ids)).apply()
+    fun encode(ids: List<String>) = ids.distinct().take(MAX).joinToString(",")
+    fun decode(raw: String?) = raw.orEmpty().split(',').filter { it.isNotBlank() }.distinct().take(MAX)
 }
