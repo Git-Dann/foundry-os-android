@@ -35,7 +35,7 @@ Updated 2026-12-04. "Verified" means a test exercised it. "Untested on device" m
 | Show it in the inbox | Built; inbox write verified |
 
 ## Experimental / not started
-System distribution (D), hardware (E), local transcription on the phone, Agent SDK streaming with per-tool approvals, sound pack, trimming/export/sharing, capture templates, microphone selection, Bluetooth input handling, telemetry, release signing, baseline profiles and benchmarks.
+System distribution (D), hardware (E), production on-phone transcription (the benchmark exists), Agent SDK streaming with per-tool approvals, sound pack, trimming/export/sharing, capture templates, microphone selection, Bluetooth input handling, telemetry, release signing, baseline profiles and benchmarks.
 
 ## Remote agents, step one (2026-12-04)
 | Item | Status | Evidence |
@@ -60,3 +60,11 @@ Built and unit-tested; not yet run on a device or against a deployed Foundry (ba
 | Launcher mode and kiosk (device owner) | Built | `DedicatedPhone.kt`, `docs/guides/dedicated-phone.md` |
 | Foundry-issued agent host tokens | Built | Agents → Add a machine; `tools/agent-host` reads `FOUNDRY_AGENT_HOST_ID` |
 | Lint | Not run | lint-gradle isn't in the offline cache here; CI runs it |
+
+## Push, signing, benchmark (2026-12-08)
+| Item | Status | Evidence |
+|---|---|---|
+| Notifications without Google (UnifiedPush) | Built; needs Foundry PR #997 deployed and a distributor app such as ntfy | `FoundryPush.kt`, `FoundryPushTest` |
+| Agent sessions kept across screens and restarts | Built | `RecentSessions` in `AgentsScreen.kt`, `RecentSessionsTest` |
+| Release signing from your own key; CI release workflow | Built; needs your key | `app/build.gradle.kts`, `.github/workflows/release.yml`, `docs/guides/release-signing.md` |
+| On-phone transcription benchmark (sherpa-onnx Whisper) | Built; needs a model copied on | `LocalTranscriptionBench.kt`, `BenchmarkScreen.kt`, `WavDecodeTest`, `docs/guides/phone-benchmark.md` |

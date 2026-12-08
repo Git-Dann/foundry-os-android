@@ -17,6 +17,12 @@ All versions are the latest stable on 2026-12-04, pinned in `gradle/libs.version
 | JUnit 4, Robolectric, androidx.test core, MockWebServer | 4.13.2 / 4.18.1 / 1.7.0 / 5.5.1 | EPL-1.0 / MIT / Apache-2.0 / Apache-2.0 | Tests only |
 | Inter, DM Serif Display, JetBrains Mono | Google Fonts main, 2026-12-04 | SIL OFL 1.1 | Foundry typefaces |
 
+Added 2026-12-08:
+| Library | Version | Why | Notes |
+|---|---|---|---|
+| org.unifiedpush.android:connector | 3.3.6 | Notifications without Google push | Pulls Tink 1.24 (plain Java crypto, no Play Services) to decrypt WebPush |
+| sherpa-onnx (GitHub release AAR) | 2.0.2 | On-phone transcription benchmark | Not on Maven; Gradle downloads it and checks a pinned SHA-256. arm64 only in release |
+
 No Google Play Services, Firebase, analytics or crash-reporting SDKs (ADR-0002). Dev server: Node built-ins only.
 
 To do: CycloneDX SBOM and dependency vulnerability scan in CI.

@@ -58,6 +58,8 @@ class MainActivity : ComponentActivity() {
             ACTION_START_CAPTURE -> launchRequests.value = ACTION_START_CAPTURE
             ACTION_OPEN_CAPTURE -> launchRequests.value = ACTION_OPEN_CAPTURE
             ACTION_OPEN_ASSISTANT -> launchRequests.value = ACTION_OPEN_ASSISTANT
+            ACTION_OPEN_AGENTS -> launchRequests.value = ACTION_OPEN_AGENTS
+            ACTION_OPEN_MEETING -> intent.getStringExtra(EXTRA_ID)?.let { launchRequests.value = "$ACTION_OPEN_MEETING:$it" }
         }
     }
 
@@ -66,5 +68,8 @@ class MainActivity : ComponentActivity() {
         const val ACTION_OPEN_CAPTURE = "uk.co.gitwork.foundry.os.OPEN_CAPTURE"
         const val ACTION_OPEN_SETTINGS = "uk.co.gitwork.foundry.os.OPEN_SETTINGS"
         const val ACTION_OPEN_ASSISTANT = "uk.co.gitwork.foundry.os.OPEN_ASSISTANT"
+        const val ACTION_OPEN_AGENTS = "uk.co.gitwork.foundry.os.OPEN_AGENTS"
+        const val ACTION_OPEN_MEETING = "uk.co.gitwork.foundry.os.OPEN_MEETING"
+        const val EXTRA_ID = "id"
     }
 }

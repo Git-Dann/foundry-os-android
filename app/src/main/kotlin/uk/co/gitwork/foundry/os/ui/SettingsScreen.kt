@@ -1,6 +1,8 @@
 package uk.co.gitwork.foundry.os.ui
 
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
 import android.os.StatFs
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +42,7 @@ import kotlinx.coroutines.withContext
 import uk.co.gitwork.foundry.core.sync.Memory
 import uk.co.gitwork.foundry.os.BriefingWorker
 import uk.co.gitwork.foundry.os.DedicatedPhone
+import uk.co.gitwork.foundry.os.FoundryPush
 import uk.co.gitwork.foundry.core.sync.SyncScheduler
 import uk.co.gitwork.foundry.designsystem.FoundryTheme
 import uk.co.gitwork.foundry.designsystem.components.ButtonVariant
@@ -54,7 +57,7 @@ import uk.co.gitwork.foundry.designsystem.tokens.FoundryType
 import uk.co.gitwork.foundry.os.AppContainer
 
 @Composable
-fun SettingsScreen(container: AppContainer, signInResult: MutableStateFlow<String?>, onAgents: () -> Unit) {
+fun SettingsScreen(container: AppContainer, signInResult: MutableStateFlow<String?>, onAgents: () -> Unit, onBenchmark: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val c = FoundryTheme.colors
@@ -75,6 +78,9 @@ fun SettingsScreen(container: AppContainer, signInResult: MutableStateFlow<Strin
     val dedicated = remember { DedicatedPhone(context) }
     var launcher by remember { mutableStateOf(dedicated.launcherMode) }
     var briefing by remember { mutableStateOf(BriefingWorker.isOn(context)) }
+    var push by remember { mutableStateOf(FoundryPush.isOn(context)) }
+    var pushNote by remember { mutableStateOf<String?>(null) }
+    val notifyPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     var memories by remember { mutableStateOf<List<Memory>>(emptyList()) }
     var newMemory by remember { mutableStateOf("") }
 
@@ -96,8 +102,21 @@ fun SettingsScreen(container: AppContainer, signInResult: MutableStateFlow<Strin
                 signIn?.let { Text(it, style = FoundryType.bodySm, color = c.text2) }
                 if (foundry) {
                     Text("Recordings sync to $foundryUrl. The assistant, meetings and briefings use this account.", style = FoundryType.bodySm, color = c.text3)
+                    Toggle("Notify me when notes are ready or a machine needs my OK", push) { on ->
+                        scope.launch {
+                            if (on) {
+                                if (android.os.Build.VERSION.SDK_INT >= 33) notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                FoundryPush.enable(context, container) { ok ->
+                                    push = ok
+                                    pushNote = if (ok) null else "Install a UnifiedPush app such as ntfy, then try again. Google's push isn't used."
+                                }
+                            } else { FoundryPush.disable(context, container); push = false }
+                        }
+                    }
+                    pushNote?.let { Text(it, style = FoundryType.bodySm, color = c.text3) }
                     FoundryButton("Sign out", onClick = {
                         scope.launch {
+                            FoundryPush.disable(context, container); push = false
                             withContext(Dispatchers.IO) { container.foundryAuth.signOut() }
                             container.syncSettings.leaveFoundry(); container.refreshSyncConfigCache()
                             signInResult.value = "Signed out."
@@ -226,8 +245,9 @@ fun SettingsScreen(container: AppContainer, signInResult: MutableStateFlow<Strin
                 Text("Free storage ${formatBytes(freeBytes)}", style = FoundryType.dataLabel, color = c.text4)
                 Text(profile.capabilities.sortedBy { it.name }.joinToString(" · ") { it.name.lowercase().replace('_', ' ') },
                     style = FoundryType.caption, color = c.text3)
-                Text("Local inference is reported only after a model is installed and benchmarked. None are installed.",
+                Text("On-phone transcription is measured, not assumed. Copy a model onto the phone, then run the test.",
                     style = FoundryType.caption, color = c.text4, modifier = Modifier.padding(top = 4.dp))
+                FoundryButton("Test on-phone transcription", onClick = onBenchmark)
             }
         }
     }

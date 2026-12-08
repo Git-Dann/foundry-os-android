@@ -64,6 +64,8 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
             MainActivity.ACTION_OPEN_CAPTURE -> go(Destination.CAPTURE.route)
             MainActivity.ACTION_OPEN_SETTINGS -> go(Destination.SETTINGS.route)
             MainActivity.ACTION_OPEN_ASSISTANT -> go(Destination.ASSISTANT.route)
+            MainActivity.ACTION_OPEN_AGENTS -> nav.navigate("agents")
+            else -> request?.removePrefix("${MainActivity.ACTION_OPEN_MEETING}:")?.takeIf { it != request }?.let { nav.navigate("meeting/$it") }
         }
         if (request != null) launchRequests.value = null
     }
@@ -117,8 +119,9 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
                     InboxScreen(container, onOpenRecording = { nav.navigate("recording/$it") }, onOpenMeeting = { nav.navigate("meeting/$it") })
                 }
                 composable(Destination.ASSISTANT.route) { AssistantScreen(container, onRecord = { go("${Destination.CAPTURE.route}?autostart=true") }) }
-                composable(Destination.SETTINGS.route) { SettingsScreen(container, signInResult, onAgents = { nav.navigate("agents") }) }
+                composable(Destination.SETTINGS.route) { SettingsScreen(container, signInResult, onAgents = { nav.navigate("agents") }, onBenchmark = { nav.navigate("bench") }) }
                 composable("agents") { AgentsScreen(container) }
+                composable("bench") { BenchmarkScreen(container, onBack = { nav.popBackStack() }) }
                 composable("meeting/{id}") { entry ->
                     MeetingScreen(container, entry.arguments?.getString("id").orEmpty(), onBack = { nav.popBackStack() })
                 }
