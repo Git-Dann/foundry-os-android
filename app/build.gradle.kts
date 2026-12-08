@@ -15,8 +15,10 @@ android {
         ndk { abiFilters += "arm64-v8a" } // Pixel; debug adds the emulator
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI sets this to its run number so every release is newer than the last (updaters need that).
+        val build = System.getenv("FOUNDRY_VERSION_CODE")?.toIntOrNull() ?: 1
+        versionCode = build
+        versionName = "0.1.$build"
     }
 
     signingConfigs {
