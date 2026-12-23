@@ -13,8 +13,7 @@ import android.service.quicksettings.TileService
 class CaptureTileService : TileService() {
     override fun onClick() {
         super.onClick()
-        val intent = Intent(this, MainActivity::class.java)
-            .setAction(MainActivity.ACTION_START_CAPTURE)
+        val intent = MainActivity.capture(this)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         unlockAndRun {
             if (Build.VERSION.SDK_INT >= 34) {

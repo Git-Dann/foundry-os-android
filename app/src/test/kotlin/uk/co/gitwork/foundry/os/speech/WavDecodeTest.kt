@@ -1,4 +1,4 @@
-package uk.co.gitwork.foundry.os
+package uk.co.gitwork.foundry.os.speech
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -18,7 +18,7 @@ class WavDecodeTest {
     }
 
     @Test fun `stereo 16-bit is mixed to mono floats`() {
-        val pcm = LocalTranscriptionBench.decodeWav(wav(16000, 2, shortArrayOf(16384, 0, -32768, -32768)))!!
+        val pcm = Wav.decode(wav(16000, 2, shortArrayOf(16384, 0, -32768, -32768)))!!
         assertEquals(16000, pcm.sampleRate)
         assertEquals(2, pcm.samples.size)
         assertEquals(0.25f, pcm.samples[0], 1e-4f)
@@ -26,13 +26,7 @@ class WavDecodeTest {
     }
 
     @Test fun `non-WAV and non-16-bit are refused`() {
-        assertNull(LocalTranscriptionBench.decodeWav(ByteArray(64)))
-        assertNull(LocalTranscriptionBench.decodeWav(wav(16000, 1, shortArrayOf(1, 2), bits = 8)))
-    }
-
-    @Test fun `audio is cut into 30 second windows and capped`() {
-        val f = java.io.File.createTempFile("bench", ".wav").apply { writeBytes(wav(100, 1, ShortArray(100 * 70))); deleteOnExit() }
-        val sizes = LocalTranscriptionBench.chunks(listOf(f), maxSeconds = 65).map { it.samples.size }.toList()
-        assertEquals(listOf(3000, 3000, 500), sizes)
+        assertNull(Wav.decode(ByteArray(64)))
+        assertNull(Wav.decode(wav(16000, 1, shortArrayOf(1, 2), bits = 8)))
     }
 }

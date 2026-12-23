@@ -1,6 +1,6 @@
 # Implementation status
 
-Updated 2026-12-04. "Verified" means a test exercised it. "Untested on device" means it compiles and is covered by JVM/Robolectric tests but has **not run on a phone** (no device or emulator was available, audit B1/B2).
+Updated 2026-12-23. "Verified" means a test exercised it. "Untested on device" means it compiles and is covered by JVM/Robolectric tests but has **not run on a phone** (no device or emulator was available, audit B1/B2).
 
 ## Production-track (built, needs device validation)
 | Capability | State | Evidence |
@@ -35,7 +35,7 @@ Updated 2026-12-04. "Verified" means a test exercised it. "Untested on device" m
 | Show it in the inbox | Built; inbox write verified |
 
 ## Experimental / not started
-System distribution (D), hardware (E), production on-phone transcription (the benchmark exists), Agent SDK streaming with per-tool approvals, sound pack, trimming/export/sharing, capture templates, microphone selection, Bluetooth input handling, telemetry, release signing, baseline profiles and benchmarks.
+System distribution (D), hardware (E), Agent SDK streaming with per-tool approvals, sound pack, trimming/export/sharing, capture templates, microphone selection, Bluetooth input handling, telemetry, release signing, baseline profiles and benchmarks.
 
 ## Remote agents, step one (2026-12-04)
 | Item | Status | Evidence |
@@ -67,4 +67,19 @@ Built and unit-tested; not yet run on a device or against a deployed Foundry (ba
 | Notifications without Google (UnifiedPush) | Built; needs Foundry PR #997 deployed and a distributor app such as ntfy | `FoundryPush.kt`, `FoundryPushTest` |
 | Agent sessions kept across screens and restarts | Built | `RecentSessions` in `AgentsScreen.kt`, `RecentSessionsTest` |
 | Release signing from your own key; CI release workflow | Built; needs your key | `app/build.gradle.kts`, `.github/workflows/release.yml`, `docs/guides/release-signing.md` |
-| On-phone transcription benchmark (sherpa-onnx Whisper) | Built; needs a model copied on | `LocalTranscriptionBench.kt`, `BenchmarkScreen.kt`, `WavDecodeTest`, `docs/guides/phone-benchmark.md` |
+| On-phone transcription benchmark | Removed 2026-12-23, replaced by real transcription (below) | |
+
+## The app as the phone (2026-12-23)
+Tested off-device only. "Rendered" means the real screen was drawn in Robolectric and looked at.
+
+| Item | Status | Evidence |
+|---|---|---|
+| On-phone transcripts with speakers: resumable, offline | Built; real models tested on x86, not on a phone | `speech/`, `RealSpeechTest`, `TranscriberTest`, `SpeechLogicTest` |
+| Speech download: resumable, hash-checked | Built | `PackStore.kt`, `PackStoreTest` |
+| "Only on this phone" recordings | Built | Checked at queueing and sending: `OutboxProcessorTest` |
+| Transcript sent to Foundry with the audio | Built; needs Foundry's §443 routes | `Outbox.kt`, `OutboxProcessorTest` |
+| Home screen: today, tasks, action items, agents, recordings, pinned apps | Built, rendered; today's card needs Foundry's §443 routes | `HomeScreen.kt`, `DayFeedTest`, `ScreensTest` |
+| Search over apps, recordings and what was said | Built, rendered | `SearchScreen.kt`, `LauncherTest`, `ScreensTest` |
+| Voice assistant on the power button | Built, panel rendered; microphone and power button untested | `AssistActivity.kt`, `Conversation.kt`, `ScreensTest` |
+| Spoken answers | Built; real voice tested on x86 (transcribed back word for word) | `VoiceOutput.kt`, `RealSpeechTest` |
+| Kiosk that allows pinned apps | Built, untested on a device | `DedicatedPhone.kt` |

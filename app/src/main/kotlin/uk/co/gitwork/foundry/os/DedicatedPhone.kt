@@ -1,5 +1,7 @@
 package uk.co.gitwork.foundry.os
 
+import android.content.Intent
+import android.content.IntentFilter
 import android.app.Activity
 import android.app.admin.DeviceAdminReceiver
 import android.app.admin.DevicePolicyManager
@@ -38,15 +40,29 @@ class DedicatedPhone(private val context: Context) {
 
     val isDeviceOwner: Boolean get() = dpm?.isDeviceOwnerApp(context.packageName) == true
 
-    /** Pin Foundry. Device owner only: allow-lists this app for lock task first, so no prompt. */
-    fun startKiosk(activity: Activity): Boolean {
+    /**
+     * Pin the phone to Foundry and [apps] (the ones pinned to Home). Device owner only: they are
+     * allow-listed for lock task first, so no prompt. Home always comes back to Foundry, and the
+     * power menu, notifications and lock screen keep working.
+     */
+    fun startKiosk(activity: Activity, apps: List<String> = emptyList()): Boolean {
         if (!isDeviceOwner) return false
-        dpm!!.setLockTaskPackages(admin, arrayOf(context.packageName))
+        setLauncherMode(true)
+        dpm!!.setLockTaskPackages(admin, (apps + context.packageName).distinct().toTypedArray())
+        dpm.setLockTaskFeatures(
+            admin,
+            DevicePolicyManager.LOCK_TASK_FEATURE_HOME or DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO or DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS or
+                DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS or DevicePolicyManager.LOCK_TASK_FEATURE_KEYGUARD,
+        )
+        dpm.addPersistentPreferredActivity(
+            admin, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME); addCategory(Intent.CATEGORY_DEFAULT) }, home,
+        )
         activity.startLockTask()
         return true
     }
 
     fun stopKiosk(activity: Activity) {
         runCatching { activity.stopLockTask() }
+        if (isDeviceOwner) runCatching { dpm!!.clearPackagePersistentPreferredActivities(admin, context.packageName) }
     }
 }

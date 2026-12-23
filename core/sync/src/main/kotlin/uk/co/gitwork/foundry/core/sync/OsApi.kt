@@ -83,6 +83,9 @@ class OsApi(
         }
     suspend fun briefing(): AssistantReply = send("GET", url("briefing")) { json.decodeFromString(AssistantReply.serializer(), it) }
 
+    /** Today's meetings, the person's tasks and open action items, for the home screen. 404 on an older Foundry. */
+    suspend fun today(): OsDay = send("GET", url("today")) { json.decodeFromString(OsDay.serializer(), it) }
+
     suspend fun memories(): List<Memory> = send("GET", url("memories")) { json.decodeFromString(Memories.serializer(), it).memories }
     suspend fun addMemory(text: String): Memory =
         send("POST", url("memories"), json.encodeToString(TextBody.serializer(), TextBody(text))) { json.decodeFromString(Memory.serializer(), it) }

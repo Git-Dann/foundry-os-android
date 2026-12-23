@@ -7,6 +7,9 @@ import uk.co.gitwork.foundry.core.database.InboxEntity
 import uk.co.gitwork.foundry.core.database.OutboxDao
 import uk.co.gitwork.foundry.core.database.OutboxEntity
 import uk.co.gitwork.foundry.core.database.RecordingDao
+import uk.co.gitwork.foundry.core.database.TranscriptDao
+import uk.co.gitwork.foundry.core.database.TranscriptLineEntity
+import uk.co.gitwork.foundry.core.database.TranscriptState
 import uk.co.gitwork.foundry.core.model.FoundryIds
 import uk.co.gitwork.foundry.core.model.InboxKind
 import uk.co.gitwork.foundry.core.model.capture.CaptureState
@@ -37,6 +40,7 @@ class OutboxRepository(
         if (rec.captureState == CaptureState.RECORDING || rec.captureState == CaptureState.PAUSED) {
             return EnqueueResult.StillRecording
         }
+        if (rec.localOnly) return EnqueueResult.LocalOnly
         val now = clock()
         val existing = outbox.latestFor(recordingId, OperationType.UPLOAD_RECORDING.name)
         if (existing != null) {
@@ -74,6 +78,8 @@ sealed interface EnqueueResult {
     data object Requeued : EnqueueResult
     data class AlreadyQueued(val state: SyncState) : EnqueueResult
     data object StillRecording : EnqueueResult
+    /** Marked "only on this phone": never queued, whoever asks. */
+    data object LocalOnly : EnqueueResult
     data object NotFound : EnqueueResult
 }
 
@@ -86,6 +92,7 @@ class OutboxProcessor(
     private val outbox: OutboxDao,
     private val recordings: RecordingDao,
     private val inbox: InboxDao,
+    private val transcripts: TranscriptDao,
     private val api: IngestApi,
     private val filesRoot: File,
     private val destinationName: () -> String,
@@ -106,6 +113,12 @@ class OutboxProcessor(
         var op = initial
         val recordingId = op.subjectId ?: return fail(op, "Operation has no recording")
         val rec = recordings.get(recordingId) ?: return fail(op, "Recording was deleted")
+        if (rec.localOnly) {
+            // Checked again here: it may have been marked after it was queued.
+            outbox.update(op.copy(state = SyncState.CANCELLED, lastError = null))
+            recordings.setSyncState(recordingId, SyncState.CANCELLED, clock())
+            return
+        }
         var cursor = op.remoteCursorJson?.let { cursorJson.decodeFromString(UploadCursor.serializer(), it) } ?: UploadCursor()
         try {
             if (cursor.jobId == null) {
@@ -138,7 +151,8 @@ class OutboxProcessor(
                 cursor = cursor.copy(jobId = done.jobId)
                 op = save(op.copy(state = SyncState.PROCESSING, remoteCursorJson = encode(cursor), retryCount = 0), recordingId)
             }
-            poll(op, recordingId, cursor.jobId!!)
+            val sentNow = sendTranscript(recordingId, cursor.uploadId)
+            poll(op, recordingId, cursor.jobId!!, sentNow)
         } catch (e: IngestHttpException) {
             if (e.status == 404 && cursor.uploadId != null && cursor.jobId == null) {
                 // Server expired the upload session: start a fresh one; verified segments are re-sent.
@@ -154,11 +168,34 @@ class OutboxProcessor(
         }
     }
 
-    private suspend fun poll(op: OutboxEntity, recordingId: String, jobId: String) {
+    /**
+     * Hands over the transcript this phone made, once, so the notes don't wait for the server to
+     * transcribe. Never fails the upload: if it is refused, the server's own transcript is used.
+     */
+    private suspend fun sendTranscript(recordingId: String, uploadId: String?): Boolean {
+        if (uploadId == null) return false
+        val t = transcripts.get(recordingId)?.takeIf { it.state == TranscriptState.READY && !it.sent } ?: return false
+        val lines = transcripts.lines(recordingId)
+        if (lines.isEmpty()) { transcripts.markSent(t.recordingId); return false }
+        try {
+            api.submitTranscript(uploadId, transcriptOf(lines))
+        } catch (e: IngestHttpException) {
+            // 409: it already has one. Anything else that won't change by trying again is left alone too,
+            // except 404, which is a Foundry that can't take transcripts yet.
+            if (!e.retryable && e.status != 404 && e.status != 401) transcripts.markSent(recordingId)
+            return false
+        } catch (_: IOException) {
+            return false // still unsent, so the next poll tries again; if it did arrive, that gets a 409
+        }
+        transcripts.markSent(recordingId)
+        return true
+    }
+
+    private suspend fun poll(op: OutboxEntity, recordingId: String, jobId: String, soon: Boolean) {
         val status = api.job(jobId)
         when (status.state) {
             JobState.QUEUED, JobState.PROCESSING -> {
-                outbox.update(op.copy(nextAttemptAtEpochMs = clock() + (status.retryAfterMs ?: pollIntervalMs)))
+                outbox.update(op.copy(nextAttemptAtEpochMs = clock() + (if (soon) pollIntervalMs else status.retryAfterMs ?: pollIntervalMs)))
             }
             JobState.FAILED -> fail(op, "Processing failed: ${status.error ?: "no reason given"}")
             JobState.COMPLETED -> {
@@ -203,4 +240,16 @@ class OutboxProcessor(
     }
 
     private fun encode(c: UploadCursor) = cursorJson.encodeToString(UploadCursor.serializer(), c)
+}
+
+/** Lines as the contract wants them: timed text, and one turn per run of the same speaker. */
+internal fun transcriptOf(lines: List<TranscriptLineEntity>): TranscriptDto {
+    val turns = ArrayList<SpeakerSpanDto>()
+    for (l in lines) {
+        val who = "SPEAKER_%02d".format((l.speaker ?: continue) - 1)
+        val last = turns.lastOrNull()
+        if (last?.speaker == who) turns[turns.lastIndex] = last.copy(end = l.endMs / 1000.0)
+        else turns += SpeakerSpanDto(l.startMs / 1000.0, l.endMs / 1000.0, who)
+    }
+    return TranscriptDto("en", lines.map { TextSpanDto(it.startMs / 1000.0, it.endMs / 1000.0, it.text) }, turns)
 }

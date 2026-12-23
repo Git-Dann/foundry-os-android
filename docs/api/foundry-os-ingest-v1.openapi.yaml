@@ -54,6 +54,33 @@ paths:
       responses:
         '202': { description: Accepted, content: { application/json: { schema: { type: object, required: [jobId], properties: { jobId: { type: string } } } } } }
         '409': { description: Segments missing }
+  /api/os/v1/uploads/{uploadId}/transcript:
+    post:
+      summary: Send the transcript the phone made
+      description: Optional, after complete. Foundry stores and analyses it instead of transcribing the audio.
+      parameters: [ { name: uploadId, in: path, required: true, schema: { type: string } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [segments, turns]
+              properties:
+                language: { type: string, example: en }
+                segments: { type: array, items: { type: object, required: [start, end, text], properties: { start: { type: number, description: Seconds }, end: { type: number }, text: { type: string } } } }
+                turns: { type: array, items: { type: object, required: [start, end, speaker], properties: { start: { type: number }, end: { type: number }, speaker: { type: string } } } }
+      responses:
+        '200': { description: Stored }
+        '409': { description: Already transcribed or being transcribed }
+        '422': { description: No words in it }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/os/v1/today:
+    get:
+      summary: The person's meetings, dated tasks and open action items, for the home screen
+      responses:
+        '200': { description: 'See OsDay in core/sync DayFeed.kt' }
+        '404': { $ref: '#/components/responses/Error' }
   /api/os/v1/jobs/{jobId}:
     get:
       summary: Processing status and result

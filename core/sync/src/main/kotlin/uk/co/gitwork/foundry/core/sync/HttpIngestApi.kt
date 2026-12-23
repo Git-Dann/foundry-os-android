@@ -26,6 +26,8 @@ class HttpIngestApi(
 ) : IngestApi {
 
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true }
+    /** Foundry writes the notes before it answers a transcript, which can take minutes. */
+    private val slowClient by lazy { client.newBuilder().readTimeout(5, TimeUnit.MINUTES).build() }
     private val jsonType = "application/json".toMediaType()
 
     override suspend fun createUpload(request: CreateUploadRequest): UploadSession =
@@ -47,6 +49,9 @@ class HttpIngestApi(
     override suspend fun job(jobId: String): JobStatus =
         call(authed(url("jobs", jobId)).get().build()) { json.decodeFromString(JobStatus.serializer(), it) }
 
+    override suspend fun submitTranscript(uploadId: String, transcript: TranscriptDto) =
+        call(post(url("uploads", uploadId, "transcript"), json.encodeToString(TranscriptDto.serializer(), transcript)), slowClient) { }
+
     private fun url(vararg segments: String): HttpUrl {
         val b = baseUrl().trimEnd('/').toHttpUrl().newBuilder().addPathSegments("api/os/v1")
         segments.forEach { b.addPathSegment(it) }
@@ -60,9 +65,9 @@ class HttpIngestApi(
 
     private fun post(url: HttpUrl, body: String) = authed(url).post(body.toRequestBody(jsonType)).build()
 
-    private suspend fun <T> call(request: Request, parse: (String) -> T): T = withContext(Dispatchers.IO) {
+    private suspend fun <T> call(request: Request, http: OkHttpClient = client, parse: (String) -> T): T = withContext(Dispatchers.IO) {
         val signed = token()?.let { request.newBuilder().header("Authorization", "Bearer $it").build() } ?: request
-        client.newCall(signed).execute().use { res: Response ->
+        http.newCall(signed).execute().use { res: Response ->
             val body = res.body.string()
             if (!res.isSuccessful) throw IngestHttpException(res.code, errorMessage(body))
             parse(body)

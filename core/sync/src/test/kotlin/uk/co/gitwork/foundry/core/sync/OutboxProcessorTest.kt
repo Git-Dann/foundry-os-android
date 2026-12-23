@@ -10,10 +10,14 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import uk.co.gitwork.foundry.core.database.AudioSegmentEntity
 import uk.co.gitwork.foundry.core.database.RecordingEntity
+import uk.co.gitwork.foundry.core.database.TranscriptEntity
+import uk.co.gitwork.foundry.core.database.TranscriptLineEntity
+import uk.co.gitwork.foundry.core.database.TranscriptState
 import uk.co.gitwork.foundry.core.model.capture.CaptureMode
 import uk.co.gitwork.foundry.core.model.capture.CaptureState
 import uk.co.gitwork.foundry.core.model.sync.Backoff
 import uk.co.gitwork.foundry.core.model.sync.SyncState
+import java.io.IOException
 import kotlin.random.Random
 
 class OutboxProcessorTest {
@@ -22,18 +26,19 @@ class OutboxProcessorTest {
     private val recordings = FakeRecordingDao()
     private val outbox = FakeOutboxDao { now }
     private val inbox = FakeInboxDao()
+    private val transcripts = FakeTranscriptDao()
     private val api = FakeIngestApi()
     private lateinit var repo: OutboxRepository
     private lateinit var processor: OutboxProcessor
 
     @Before fun setUp() = runTest {
         repo = OutboxRepository(outbox, recordings) { now }
-        processor = OutboxProcessor(outbox, recordings, inbox, api, tmp.root, { "Fake" },
+        processor = OutboxProcessor(outbox, recordings, inbox, transcripts, api, tmp.root, { "Fake" },
             Backoff(baseMs = 1_000, capMs = 10_000, maxAttempts = 3, random = Random(1)), pollIntervalMs = 500) { now }
         recordings.upsert(RecordingEntity("r1", "Note", CaptureMode.VOICE_NOTE, null, null, 0, 3_000, CaptureState.SAVED,
             SyncState.LOCAL, "wav", "pcm_s16le", 16_000, 1, 16, null, 0))
         repeat(3) { i ->
-            val f = tmp.newFile("seg$i.wav").apply { writeBytes(ByteArray(100) { i.toByte() }) }
+            val f = java.io.File(tmp.root, "seg$i.wav").apply { writeBytes(ByteArray(100) { i.toByte() }) }
             recordings.upsertSegment(AudioSegmentEntity("r1", i, f.name, 100, 1_000, "hash$i", complete = true, uploaded = false))
         }
     }
@@ -111,5 +116,53 @@ class OutboxProcessorTest {
         repo.enqueueRecording("r1", "dev")
         processor.runOnce()
         assertTrue(outbox.ops.values.single().lastError!!.contains("Segment 1 is missing"))
+    }
+
+    private suspend fun phoneTranscript() {
+        transcripts.upsert(TranscriptEntity("r1", TranscriptState.READY, 3_000, 500, 1, null, sent = false, updatedAtEpochMs = 0))
+        transcripts.upsertLines(listOf(
+            TranscriptLineEntity("r1", 0, 0, 1_000, 1, "Morning."),
+            TranscriptLineEntity("r1", 1, 1_000, 2_000, 1, "Shall we start?"),
+            TranscriptLineEntity("r1", 2, 2_000, 3_000, 2, "Yes."),
+        ))
+    }
+
+    @Test fun `a local-only recording is never queued`() = runTest {
+        recordings.setLocalOnly("r1", true, now)
+        assertEquals(EnqueueResult.LocalOnly, repo.enqueueRecording("r1", "dev"))
+        drain()
+        assertTrue(api.sessions.isEmpty())
+    }
+
+    @Test fun `marking a queued recording local-only stops it leaving`() = runTest {
+        repo.enqueueRecording("r1", "dev")
+        recordings.setLocalOnly("r1", true, now)
+        drain()
+        assertTrue(api.sessions.isEmpty())
+        assertEquals(0, api.putCalls)
+        assertEquals(SyncState.CANCELLED, recordings.get("r1")!!.syncState)
+    }
+
+    @Test fun `the phone's transcript is sent once, after the audio`() = runTest {
+        phoneTranscript()
+        api.jobPollsBeforeDone = 3
+        repo.enqueueRecording("r1", "dev")
+        drain()
+        val sent = api.transcripts.single()
+        assertEquals(listOf("Morning.", "Shall we start?", "Yes."), sent.segments.map { it.text })
+        assertEquals(listOf(SpeakerSpanDto(0.0, 2.0, "SPEAKER_00"), SpeakerSpanDto(2.0, 3.0, "SPEAKER_01")), sent.turns)
+        assertEquals(SyncState.COMPLETED, recordings.get("r1")!!.syncState)
+    }
+
+    @Test fun `a refused transcript never fails the upload`() = runTest {
+        for (failure in listOf(IngestHttpException(409, "Already transcribed"), IngestHttpException(404, "Not found"), IOException("timeout"))) {
+            setUp(); phoneTranscript()
+            outbox.ops.clear(); api.sessions.clear()
+            api.transcriptFailure = failure
+            repo.enqueueRecording("r1", "dev")
+            drain()
+            assertEquals(SyncState.COMPLETED, recordings.get("r1")!!.syncState)
+            assertEquals("only a final refusal stops it being offered again", failure.message!!.contains("409"), transcripts.get("r1")!!.sent)
+        }
     }
 }

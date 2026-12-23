@@ -41,7 +41,7 @@ class RoomOutboxIntegrationTest {
         }
         val api = FakeIngestApi().apply { failPutAtCall = 2 }
         val repo = OutboxRepository(db.outbox(), rec) { now }
-        val processor = OutboxProcessor(db.outbox(), rec, db.inbox(), api, context.filesDir, { "Dev" }, pollIntervalMs = 100) { now }
+        val processor = OutboxProcessor(db.outbox(), rec, db.inbox(), db.transcripts(), api, context.filesDir, { "Dev" }, pollIntervalMs = 100) { now }
 
         assertEquals(EnqueueResult.Queued, repo.enqueueRecording("r1", "dev"))
         assertEquals(1, db.outbox().due(now).size)

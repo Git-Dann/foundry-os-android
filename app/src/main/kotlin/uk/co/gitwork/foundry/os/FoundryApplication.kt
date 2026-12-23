@@ -2,15 +2,27 @@ package uk.co.gitwork.foundry.os
 
 import android.app.Application
 import android.content.Intent
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import uk.co.gitwork.foundry.core.audio.CaptureEngine
 import uk.co.gitwork.foundry.core.audio.CaptureEngineProvider
+import uk.co.gitwork.foundry.core.audio.CaptureStatus
 import uk.co.gitwork.foundry.core.database.FoundryDatabase
 import uk.co.gitwork.foundry.core.device.AndroidDeviceProfiler
+import uk.co.gitwork.foundry.core.model.capture.CaptureMode
+import uk.co.gitwork.foundry.core.model.capture.CaptureState
 import uk.co.gitwork.foundry.core.sync.AgentApi
+import uk.co.gitwork.foundry.core.sync.DayFeed
+import uk.co.gitwork.foundry.core.sync.EnqueueResult
 import uk.co.gitwork.foundry.core.sync.FoundryAuth
 import uk.co.gitwork.foundry.core.sync.OsApi
 import uk.co.gitwork.foundry.core.sync.HttpIngestApi
@@ -20,13 +32,24 @@ import uk.co.gitwork.foundry.core.sync.SecretStore
 import uk.co.gitwork.foundry.core.sync.SyncDependencies
 import uk.co.gitwork.foundry.core.sync.SyncScheduler
 import uk.co.gitwork.foundry.core.sync.SyncSettings
+import uk.co.gitwork.foundry.os.assistant.Conversation
+import uk.co.gitwork.foundry.os.launcher.Apps
+import uk.co.gitwork.foundry.os.speech.PackStore
+import uk.co.gitwork.foundry.os.speech.PhoneSpeechModels
+import uk.co.gitwork.foundry.os.speech.SpeechHub
+import uk.co.gitwork.foundry.os.speech.SpeechPack
+import uk.co.gitwork.foundry.os.speech.SpeechSettings
+import uk.co.gitwork.foundry.os.speech.Transcriber
+import uk.co.gitwork.foundry.os.speech.TranscriptionWorker
+import uk.co.gitwork.foundry.os.speech.VoiceInput
+import uk.co.gitwork.foundry.os.speech.VoiceOutput
 
 /**
  * Composition root. Manual constructor injection (ADR-0007): the graph is small, has no
  * scoping beyond "one per process", and must stay portable to a future system-service
  * host. Every dependency is created here and nowhere else.
  */
-class AppContainer(app: Application) {
+class AppContainer(private val app: Application, private val scope: CoroutineScope) {
     val database = FoundryDatabase.create(app)
     val captureEngine = CaptureEngine(app, database.recordings())
     val secrets = SecretStore(app)
@@ -48,11 +71,68 @@ class AppContainer(app: Application) {
         outbox = database.outbox(),
         recordings = database.recordings(),
         inbox = database.inbox(),
+        transcripts = database.transcripts(),
         api = ingestApi,
         filesRoot = app.filesDir,
         destinationName = { cachedName },
     )
     val deviceProfiler = AndroidDeviceProfiler(app)
+
+    // On-phone speech: models are downloaded on request and everything runs on this phone.
+    val speech = SpeechSettings(app)
+    val packs = PackStore(File(app.noBackupFilesDir, "speech"))
+    private val speechHub = SpeechHub(packs, scope)
+    val transcriber = Transcriber(database.recordings(), database.transcripts(), app.filesDir, PhoneSpeechModels(packs, speechHub))
+    val voiceInput = VoiceInput(app, packs, speechHub)
+    val voiceOutput = VoiceOutput(app, packs, scope)
+
+    val apps = Apps(app, scope)
+    val dayFeed = DayFeed({ osApi.today() }, File(app.noBackupFilesDir, "day.json"))
+    val conversation = Conversation(app, this, scope)
+
+    /** Result of the last "Sign in with Foundry", for Settings to show. */
+    val signInResult = MutableStateFlow<String?>(null)
+    /** Someone asked to record (tile, assistant, a meeting on Home). The Capture screen picks it up once. */
+    val captureRequest = MutableStateFlow<CaptureRequest?>(null)
+
+    suspend fun signOut() {
+        withContext(Dispatchers.IO) { foundryAuth.signOut() }
+        syncSettings.leaveFoundry()
+        refreshSyncConfigCache()
+        dayFeed.clear()
+        conversation.clear()
+    }
+
+    /** A recording has ended (or was recovered after a crash): do what the person has switched on. */
+    suspend fun onRecordingSaved(id: String) {
+        val rec = database.recordings().get(id) ?: return
+        if (rec.durationMs == 0L) return
+        if (speech.autoTranscribe) transcribe(id)
+        if (speech.autoSend && !rec.localOnly && syncSettings.current().foundry) send(id)
+    }
+
+    /** Queues [id] for Foundry and starts sending when the phone allows. */
+    suspend fun send(id: String): EnqueueResult {
+        val res = outboxRepository.enqueueRecording(id, DEFAULT_DESTINATION_ID)
+        val cfg = syncSettings.current()
+        if (cfg.isConfigured) SyncScheduler.schedule(app, cfg.wifiOnly)
+        return res
+    }
+
+    /** Queues [id] for transcription here. Without the speech pack it does nothing. */
+    suspend fun transcribe(id: String, again: Boolean = false) {
+        if (!packs.has(SpeechPack.TRANSCRIPTION)) return
+        transcriber.queue(id, again)
+        TranscriptionWorker.start(app)
+    }
+
+    /** The speech pack has just arrived: catch up on what was recorded before it. */
+    suspend fun onTranscriptionReady() {
+        if (!speech.autoTranscribe) return
+        database.recordings().byCaptureState(listOf(CaptureState.SAVED, CaptureState.RECOVERED)).sortedByDescending { it.startedAtEpochMs }
+            .filter { it.durationMs > 0 }.forEach { transcriber.queue(it.id) }
+        TranscriptionWorker.start(app)
+    }
 
     suspend fun refreshSyncConfigCache() {
         val c = syncSettings.current()
@@ -67,7 +147,9 @@ class AppContainer(app: Application) {
     companion object { const val DEFAULT_DESTINATION_ID = "dev-ingest" }
 }
 
-class FoundryApplication : Application(), CaptureEngineProvider, SyncDependencies {
+data class CaptureRequest(val mode: CaptureMode, val title: String? = null)
+
+open class FoundryApplication : Application(), CaptureEngineProvider, SyncDependencies {
     lateinit var container: AppContainer
         private set
     /** Outlives screens: background work started by services (push registration). */
@@ -81,10 +163,24 @@ class FoundryApplication : Application(), CaptureEngineProvider, SyncDependencie
 
     override fun onCreate() {
         super.onCreate()
-        container = AppContainer(this)
+        container = AppContainer(this, appScope)
+        appScope.launch {
+            // A recording never picks up the assistant's own voice, or shares the microphone with it.
+            container.captureEngine.status.map { it is CaptureStatus.Active }.distinctUntilChanged().filter { it }.collect {
+                container.voiceOutput.stop()
+                container.conversation.stopListening()
+            }
+        }
+        appScope.launch {
+            container.captureEngine.status.filterIsInstance<CaptureStatus.Stopped>().collect {
+                container.onRecordingSaved(it.recordingId)
+                TranscriptionWorker.start(this@FoundryApplication) // it stepped aside for the recording
+            }
+        }
         appScope.launch {
             // Recover anything a crash, kill or reboot interrupted, before the UI lists recordings.
-            container.captureEngine.recoverInterrupted()
+            container.captureEngine.recoverInterrupted().forEach { container.onRecordingSaved(it) }
+            TranscriptionWorker.start(this@FoundryApplication) // anything left part-done
             container.syncSettings.config.collect { c ->
                 container.refreshSyncConfigCache()
                 if (c.isConfigured) SyncScheduler.schedule(this@FoundryApplication, c.wifiOnly)

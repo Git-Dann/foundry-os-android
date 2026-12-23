@@ -50,7 +50,7 @@ class DevServerEndToEndTest {
         }
         val api = HttpIngestApi({ url!! }, { token })
         val repo = OutboxRepository(db.outbox(), db.recordings())
-        val processor = OutboxProcessor(db.outbox(), db.recordings(), db.inbox(), api, context.filesDir, { "Dev ingest server" }, pollIntervalMs = 300)
+        val processor = OutboxProcessor(db.outbox(), db.recordings(), db.inbox(), db.transcripts(), api, context.filesDir, { "Dev ingest server" }, pollIntervalMs = 300)
 
         repo.enqueueRecording(id, "dev-ingest")
         val deadline = System.currentTimeMillis() + 20_000
