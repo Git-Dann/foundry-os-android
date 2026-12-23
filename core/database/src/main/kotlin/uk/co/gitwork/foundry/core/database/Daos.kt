@@ -169,11 +169,15 @@ abstract class TranscriptDao {
     @Query("DELETE FROM transcript_lines WHERE recordingId = :id")
     abstract suspend fun deleteLines(id: String)
 
-    @Query("UPDATE transcripts SET sent = 0 WHERE recordingId = :id")
+    @Query("UPDATE transcripts SET sent = 0, taken = 0 WHERE recordingId = :id")
     abstract suspend fun markUnsent(id: String)
 
-    @Query("UPDATE transcripts SET sent = 1 WHERE recordingId = :id")
-    abstract suspend fun markSent(id: String)
+    /** [taken]: Foundry's transcript is now this one, rather than one it had already. */
+    @Query("UPDATE transcripts SET sent = 1, taken = :taken WHERE recordingId = :id")
+    abstract suspend fun markSent(id: String, taken: Boolean)
+
+    @Query("UPDATE transcripts SET speakerNames = :names WHERE recordingId = :id")
+    abstract suspend fun setSpeakerNames(id: String, names: String?)
 
     /** Text and progress together, so a killed worker never repeats or skips a line. */
     @Transaction

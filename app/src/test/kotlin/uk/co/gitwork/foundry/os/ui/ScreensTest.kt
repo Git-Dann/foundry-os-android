@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -157,6 +158,17 @@ class ScreensTest {
         ui.onNodeWithContentDescription("Back").assertIsDisplayed().assert(SemanticsMatcher("near the top") { it.boundsInRoot.top < 60 }).performClick()
         assertEquals(1, back)
     }
+    @Test fun `a named speaker, everywhere they speak`() { // the box itself is RenameDialogTest
+        recordings()
+        assertEquals(null, runBlocking { container.nameSpeakers("r1", mapOf(1 to "", 2 to " Sam ")) })
+        assertEquals("2=Sam", runBlocking { container.database.transcripts().get("r1") }!!.speakerNames)
+        show("speakers", until = "Agreed") { RecordingScreen(container, "r1") {} }
+        ui.onNodeWithText("Sam").assertExists()
+        ui.onNodeWithText("Speaker 1").assertExists()
+        ui.onNodeWithText("Speaker 2").assertDoesNotExist()
+        ui.onNodeWithText("Name the speakers").assertExists()
+        ui.onNodeWithContentDescription("Forward 15 seconds").assertDoesNotExist() // no sound saved for this one
+    }
     @Test fun `recording in the dark, with nothing to write it out with`() {
         recordings(); runBlocking { container.database.transcripts().upsert(TranscriptEntity("r1", TranscriptState.QUEUED, 0, 0, 0, null, false, 1)); container.database.transcripts().deleteLines("r1") }
         show("recording-waiting-dark", dark = true, until = "needs on-phone speech") { RecordingScreen(container, "r1") {} }
@@ -205,7 +217,7 @@ class ScreensTest {
             listOf(OsTranscriptLine("Speaker 1", "Right, shall we start with the homepage?", 0.4)), null,
             listOf(OsActionItem("a1", "Send the new homepage copy", "Send the new copy", "Sam", "2026-12-25"), OsActionItem("a2", "Book the launch call", "Book it", null, null, true)), OsClient("c1", "Northwind"),
         )
-        show("meeting") { SubScreen("Notes", {}) { MeetingNotes(container, m, null, {}, {}) } }
+        show("meeting") { SubScreen("Notes", {}) { MeetingNotes(container, m, null, {}, onFile = {}) } }
         ui.onNodeWithText("Northwind").assertExists()
         ui.onNodeWithText("summarised", substring = true, ignoreCase = true).assertDoesNotExist()
     }

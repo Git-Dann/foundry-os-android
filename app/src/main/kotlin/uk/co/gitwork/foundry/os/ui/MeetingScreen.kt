@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import uk.co.gitwork.foundry.core.database.RecordingEntity
 import uk.co.gitwork.foundry.core.sync.IngestHttpException
 import uk.co.gitwork.foundry.core.sync.OsMeeting
+import uk.co.gitwork.foundry.core.sync.OsTranscriptLine
 import uk.co.gitwork.foundry.designsystem.FoundryIcons
 import uk.co.gitwork.foundry.designsystem.FoundryTheme
 import uk.co.gitwork.foundry.designsystem.components.Appear
@@ -55,6 +56,7 @@ fun MeetingScreen(container: AppContainer, id: String, onOpenRecording: (String)
     var attempt by remember { mutableIntStateOf(0) }
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
 
     LaunchedEffect(id, attempt) {
         error = null
@@ -63,7 +65,7 @@ fun MeetingScreen(container: AppContainer, id: String, onOpenRecording: (String)
             m.osUpload?.let { up ->
                 container.database.recordings().run { setMeeting(up.id, id); matchFoundry(up.id, id, m.title, m.client?.id, m.client?.name) }
                 here = container.database.recordings().byRemoteId(up.id)
-                here?.let { container.database.inbox().markReadFor(it.id) }
+                here?.let { container.database.inbox().markReadFor(it.id); container.matchSpeakers(it.id, m.transcriptData.orEmpty()) }
             }
         }.onFailure { if ((it as? IngestHttpException)?.status == 404) container.notesMissing(id); error = if ((it as? IngestHttpException)?.status == 404) "These notes aren't in Foundry any more." else "Couldn't reach Foundry. Check you're online." }
     }
@@ -75,7 +77,7 @@ fun MeetingScreen(container: AppContainer, id: String, onOpenRecording: (String)
     }) {
         val m = meeting
         when {
-            m != null -> MeetingNotes(container, m, here, onOpenRecording) { client ->
+            m != null -> MeetingNotes(container, m, here, onOpenRecording, onName = { naming = true }) { client ->
                 val before = m.client
                 meeting = m.copy(client = client)
                 scope.launch {
@@ -90,6 +92,9 @@ fun MeetingScreen(container: AppContainer, id: String, onOpenRecording: (String)
         if (m != null) error?.let { Text(it, style = FoundryType.bodySm, color = FoundryTheme.colors.dangerText) }
     }
     meeting?.let { m ->
+        if (naming) SpeakersDialog(voicesOf(m.transcriptData.orEmpty()), { naming = false }) { names ->
+            remote("name the speakers in") { container.osApi.nameSpeakers(id, names) }.also { if (it == null) attempt++ } // the notes change too, so read them again
+        }
         if (renaming) RenameDialog(m.title, { renaming = false }) { name ->
             remote("rename") { container.osApi.renameMeeting(id, name.trim()) }.also { wrong ->
                 if (wrong == null) { meeting = meeting?.copy(title = name.trim()); here?.let { container.database.recordings().setTitle(it.id, name.trim(), System.currentTimeMillis()) } }
@@ -104,6 +109,13 @@ fun MeetingScreen(container: AppContainer, id: String, onOpenRecording: (String)
     }
 }
 
+/** Foundry's transcripts carry each voice's id from the release that can name them; older lines have none. */
+internal fun voicesOf(lines: List<OsTranscriptLine>): List<Voice> =
+    lines.filter { it.voice != null }.distinctBy { it.voice }.mapIndexed { i, l ->
+        val label = "Speaker ${i + 1}"
+        Voice(l.voice!!, label, l.speaker.takeUnless { it.matches(Regex("Speaker \\d+")) }.orEmpty(), l.text)
+    }
+
 /** Runs a change in Foundry; says what went wrong, or null. */
 private suspend fun remote(what: String, call: suspend () -> Unit): String? = try {
     call(); null
@@ -114,7 +126,7 @@ private suspend fun remote(what: String, call: suspend () -> Unit): String? = tr
 }
 
 @Composable
-internal fun MeetingNotes(container: AppContainer, m: OsMeeting, here: RecordingEntity?, onOpenRecording: (String) -> Unit, onFile: (uk.co.gitwork.foundry.core.sync.OsClient?) -> Unit) {
+internal fun MeetingNotes(container: AppContainer, m: OsMeeting, here: RecordingEntity?, onOpenRecording: (String) -> Unit, onName: () -> Unit = {}, onFile: (uk.co.gitwork.foundry.core.sync.OsClient?) -> Unit) {
     val c = FoundryTheme.colors
     val scope = rememberCoroutineScope()
     val short = (m.transcriptData?.size ?: 0) <= 6 || m.summary == null
@@ -172,6 +184,7 @@ internal fun MeetingNotes(container: AppContainer, m: OsMeeting, here: Recording
         Appear(at) {
             WidgetCard(at, "Transcript", trailing = { FoundryButton(if (showTranscript) "Hide" else "Show", { showTranscript = !showTranscript }, variant = ButtonVariant.TERTIARY) }) {
                 Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
+                    if (lines.any { it.voice != null }) FoundryButton("Name the speakers", onName, icon = FoundryIcons.Pencil)
                     if (showTranscript) lines.forEach { l ->
                         Column {
                             Text("${l.speaker} · ${formatOffset(l.startTime)}", style = FoundryType.dataLabel, color = c.text4)

@@ -237,6 +237,26 @@ class OutboxProcessorTest {
         assertTrue(api.transcripts.isEmpty())
     }
 
+    @Test fun `speakers named here are named there, even if it was on its way`() = runTest {
+        transcripts.upsert(TranscriptEntity("r1", TranscriptState.READY, 3_000, 900, 1, null, false, 0, speakerNames = "1=Sam"))
+        transcripts.upsertLines(listOf(TranscriptLineEntity("r1", 0, 0, 1_000, 1, "Hello"), TranscriptLineEntity("r1", 1, 1_000, 2_000, 2, "Hi")))
+        api.duringTranscript = { transcripts.setSpeakerNames("r1", "2=Alex") }
+        repo.enqueueRecording("r1", "dev")
+        drain()
+        assertEquals(mapOf("SPEAKER_00" to "Sam"), api.transcripts.single().names)
+        assertEquals("what changed meanwhile follows it", listOf(mapOf("SPEAKER_00" to "", "SPEAKER_01" to "Alex")), api.named)
+        assertTrue(transcripts.get("r1")!!.taken)
+    }
+
+    @Test fun `when Foundry already had a transcript, its speakers aren't taken for ours`() = runTest {
+        transcripts.upsert(TranscriptEntity("r1", TranscriptState.READY, 3_000, 900, 1, null, false, 0))
+        transcripts.upsertLines(listOf(TranscriptLineEntity("r1", 0, 0, 1_000, 1, "Hello")))
+        api.transcriptFailure = IngestHttpException(409, "It has one.")
+        repo.enqueueRecording("r1", "dev")
+        drain()
+        transcripts.get("r1")!!.let { assertTrue(it.sent); assertTrue(!it.taken) }
+    }
+
     @Test fun `a new name given while it was sending follows it`() = runTest {
         repo.enqueueRecording("r1", "dev")
         api.afterPut = { recordings.setTitle("r1", "Kick-off", now) }

@@ -60,6 +60,9 @@ class HttpIngestApi(
     override suspend fun rename(uploadId: String, title: String) =
         call(authed(url("uploads", uploadId)).patch(titleBody(title).toRequestBody(jsonType)).build()) { }
 
+    override suspend fun nameSpeakers(uploadId: String, names: Map<String, String>) =
+        call(authed(url("uploads", uploadId)).patch(speakersBody(names).toRequestBody(jsonType)).build()) { }
+
     override suspend fun delete(uploadId: String): Boolean =
         call(authed(url("uploads", uploadId)).delete().build()) { json.decodeFromString(Deleted.serializer(), it).deleted }
 

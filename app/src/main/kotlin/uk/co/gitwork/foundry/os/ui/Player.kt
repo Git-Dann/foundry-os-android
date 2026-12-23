@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -24,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,7 +35,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -59,6 +65,7 @@ class RecordingPlayer(private val clips: List<Clip>) {
     var playing by mutableStateOf(false); private set
     var positionMs by mutableLongStateOf(0); private set
     var problem by mutableStateOf(false); private set
+    var speed by mutableFloatStateOf(1f); private set
     val totalMs = clips.sumOf { it.durationMs }
     private var mp: MediaPlayer? = null
     private var index = 0
@@ -75,6 +82,13 @@ class RecordingPlayer(private val clips: List<Clip>) {
 
     fun seek(ms: Long) { if (playing) playFrom(ms) else positionMs = ms.coerceIn(0, totalMs) }
 
+    fun skip(ms: Long) = seek((positionMs + ms).coerceIn(0, totalMs))
+
+    fun nextSpeed() {
+        speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.size]
+        mp?.let { p -> runCatching { p.playbackParams = p.playbackParams.setSpeed(speed) } }
+    }
+
     fun tick() { mp?.let { p -> runCatching { positionMs = clips.take(index).sumOf { it.durationMs } + p.currentPosition } } }
 
     private fun play(i: Int, into: Long) {
@@ -89,10 +103,13 @@ class RecordingPlayer(private val clips: List<Clip>) {
             p.prepare()
             if (into > 0) p.seekTo(into, MediaPlayer.SEEK_CLOSEST)
             p.start()
+            if (speed != 1f) p.playbackParams = p.playbackParams.setSpeed(speed)
         }.onFailure { stop(); problem = true }
     }
 
     fun stop() { mp?.run { runCatching { stop() }; release() }; mp = null; playing = false }
+
+    private companion object { val SPEEDS = listOf(1f, 1.25f, 1.5f, 2f) }
 }
 
 @Composable
@@ -136,6 +153,22 @@ fun PlayerBar(player: RecordingPlayer) {
                 Text(if (player.problem) "This part couldn't be played." else at, style = FoundryType.timestamp, color = if (player.problem) c.dangerText else c.text3)
                 Text(if (player.totalMs > 0) total else "No audio saved", style = FoundryType.timestamp, color = c.text4)
             }
+            if (player.totalMs > 0) Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                PlayerKey("−15 s", "Back 15 seconds") { player.skip(-15_000) }
+                PlayerKey(speedLabel(player.speed), "Speed ${speedLabel(player.speed)}. Change it", player::nextSpeed)
+                PlayerKey("+15 s", "Forward 15 seconds") { player.skip(15_000) }
+            }
         }
     }
+}
+
+private fun speedLabel(speed: Float) = "${if (speed % 1f == 0f) speed.toInt().toString() else speed.toString()}×"
+
+@Composable
+private fun PlayerKey(text: String, says: String, onClick: () -> Unit) {
+    val c = FoundryTheme.colors
+    Box(
+        Modifier.defaultMinSize(64.dp, 48.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onClick).clearAndSetSemantics { contentDescription = says; role = Role.Button; onClick { onClick(); true } },
+        contentAlignment = Alignment.Center,
+    ) { Text(text, style = FoundryType.bodySm, color = c.brand) }
 }

@@ -5,6 +5,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -30,7 +32,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
     val id: String, val title: String? = null, val text: String, val owner: String? = null,
     val dueDate: String? = null, val done: Boolean = false,
 )
-@Serializable data class OsTranscriptLine(val speaker: String, val text: String, val startTime: Double = 0.0)
+@Serializable data class OsTranscriptLine(val speaker: String, val text: String, val startTime: Double = 0.0, val voice: String? = null)
 @Serializable data class OsPerson(val name: String, val speakerLabel: String? = null, val role: String? = null, val evidence: String = "")
 @Serializable data class OsDate(val date: String? = null, val text: String, val what: String = "")
 @Serializable data class OsText(val text: String)
@@ -69,6 +71,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 internal fun clientBody(clientId: String?): String =
     kotlinx.serialization.json.JsonObject(mapOf("clientId" to kotlinx.serialization.json.JsonPrimitive(clientId))).toString()
 
+internal fun speakersBody(names: Map<String, String>): String =
+    buildJsonObject { put("speakers", buildJsonObject { names.forEach { (voice, name) -> put(voice, name) } }) }.toString()
 internal fun titleBody(title: String): String =
     kotlinx.serialization.json.JsonObject(mapOf("title" to kotlinx.serialization.json.JsonPrimitive(title))).toString()
 
@@ -88,6 +92,7 @@ class OsApi(
     suspend fun clients(): List<OsClient> = send("GET", url("clients")) { json.decodeFromString(OsClients.serializer(), it).clients }
     suspend fun fileMeeting(id: String, clientId: String?) = send("PATCH", url("meetings", id), clientBody(clientId)) { }
     suspend fun renameMeeting(id: String, title: String) = send("PATCH", url("meetings", id), titleBody(title)) { }
+    suspend fun nameSpeakers(id: String, names: Map<String, String>) = send("PATCH", url("meetings", id), speakersBody(names)) { }
     suspend fun deleteMeeting(id: String) = send("DELETE", url("meetings", id)) { }
     suspend fun setDone(itemId: String, done: Boolean) =
         send("PATCH", url("action-items", itemId), json.encodeToString(DoneBody.serializer(), DoneBody(done))) { }

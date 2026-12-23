@@ -35,4 +35,16 @@ class RenameDialogTest {
         assertEquals(1, closed)
         assertEquals(listOf("Kick-off", "Kick-off"), tried)
     }
+
+    @Test fun `naming speakers gives every name back, changed or not`() {
+        var closed = 0
+        var said = emptyMap<String, String>()
+        ui.setContent { FoundryTheme { SpeakersDialog(listOf(Voice("1", "Speaker 1", "Dana", "Shall we start?"), Voice("2", "Speaker 2", "", "Agreed.")), { closed++ }) { said = it; null } } }
+        ui.onNodeWithText("Save").assertIsNotEnabled()
+        ui.onNodeWithContentDescription("Name for Speaker 2").performTextReplacement("Sam")
+        ui.onNodeWithText("Save").performClick()
+        ui.waitForIdle()
+        assertEquals(1, closed)
+        assertEquals(mapOf("1" to "Dana", "2" to "Sam"), said)
+    }
 }

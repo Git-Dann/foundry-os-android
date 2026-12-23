@@ -19,6 +19,7 @@ import uk.co.gitwork.foundry.core.audio.CaptureEngine
 import uk.co.gitwork.foundry.core.audio.CaptureEngineProvider
 import uk.co.gitwork.foundry.core.audio.CaptureStatus
 import uk.co.gitwork.foundry.core.database.FoundryDatabase
+import uk.co.gitwork.foundry.core.database.SpeakerNames
 import uk.co.gitwork.foundry.core.device.AndroidDeviceProfiler
 import uk.co.gitwork.foundry.core.model.capture.CaptureMode
 import uk.co.gitwork.foundry.core.model.capture.CaptureState
@@ -46,6 +47,7 @@ import uk.co.gitwork.foundry.os.speech.TranscriptionWorker
 import uk.co.gitwork.foundry.os.speech.VoiceInput
 import uk.co.gitwork.foundry.os.speech.VoiceOutput
 import uk.co.gitwork.foundry.core.sync.OsClient
+import uk.co.gitwork.foundry.core.sync.OsTranscriptLine
 import uk.co.gitwork.foundry.core.sync.IngestHttpException
 import uk.co.gitwork.foundry.core.model.sync.SyncState
 import androidx.work.ExistingWorkPolicy
@@ -147,6 +149,29 @@ class AppContainer(private val app: Application, private val scope: CoroutineSco
         return null
     }
 
+    /**
+     * Says who the speakers in [id] are. Foundry is told first where its transcript is this one;
+     * otherwise the names go with the transcript when it's sent. Returns what went wrong.
+     */
+    suspend fun nameSpeakers(id: String, names: Map<Int, String>): String? {
+        val t = database.transcripts().get(id) ?: return "There's no transcript to name anyone in."
+        val was = SpeakerNames.read(t.speakerNames)
+        val now = SpeakerNames.read(SpeakerNames.write(names))
+        val changed = (was.keys + now.keys).filter { was[it] != now[it] }.associate { SpeakerNames.voice(it) to now[it].orEmpty() }
+        if (t.taken && changed.isNotEmpty()) outboxRepository.uploadId(id)?.let { upload ->
+            foundry("name", id) { ingestApi.nameSpeakers(upload, changed) }?.let { return it }
+        }
+        database.transcripts().setSpeakerNames(id, SpeakerNames.write(now))
+        return null
+    }
+
+    /** Names given in Foundry, from its copy of this phone's transcript of [id]. */
+    suspend fun matchSpeakers(id: String, lines: List<OsTranscriptLine>) {
+        if (database.transcripts().get(id)?.taken != true) return
+        val names = lines.mapNotNull { l -> l.voice?.let(SpeakerNames::speaker)?.let { it to l.speaker } }.toMap().filter { (n, name) -> name != "Speaker $n" }
+        database.transcripts().setSpeakerNames(id, SpeakerNames.write(names))
+    }
+
     /** Is any of [id] in Foundry, so that deleting it there is worth offering? */
     suspend fun isInFoundry(id: String) = outboxRepository.uploadId(id) != null
 
@@ -196,7 +221,7 @@ class AppContainer(private val app: Application, private val scope: CoroutineSco
     } catch (e: IngestHttpException) {
         when (e.status) {
             401 -> "Sign in to Foundry again in Settings, then try once more."
-            404, 405 -> if (goneThere(id)) { goneFromFoundry(id); if (what == "rename") null else "It's no longer in Foundry." }
+            404, 405 -> if (goneThere(id)) { goneFromFoundry(id); if (what == "rename" || what == "name") null else "It's no longer in Foundry." }
                 else "Your Foundry can't $what recordings from the phone yet. Nothing has changed."
             503 -> "Foundry couldn't $what it just now. It's still here and there. Try again."
             else -> "Foundry wouldn't $what it. Nothing has changed."

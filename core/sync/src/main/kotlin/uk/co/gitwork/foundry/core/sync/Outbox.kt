@@ -7,6 +7,7 @@ import uk.co.gitwork.foundry.core.database.InboxEntity
 import uk.co.gitwork.foundry.core.database.OutboxDao
 import uk.co.gitwork.foundry.core.database.OutboxEntity
 import uk.co.gitwork.foundry.core.database.RecordingDao
+import uk.co.gitwork.foundry.core.database.SpeakerNames
 import uk.co.gitwork.foundry.core.database.TranscriptDao
 import uk.co.gitwork.foundry.core.database.TranscriptLineEntity
 import uk.co.gitwork.foundry.core.database.TranscriptState
@@ -257,18 +258,24 @@ class OutboxProcessor(
         if (recordings.get(recordingId)?.localOnly != false) return false
         val t = transcripts.get(recordingId)?.takeIf { it.state == TranscriptState.READY && !it.sent } ?: return false
         val lines = transcripts.lines(recordingId)
-        if (lines.isEmpty()) { transcripts.markSent(t.recordingId); return false }
+        if (lines.isEmpty()) { transcripts.markSent(t.recordingId, taken = false); return false }
         try {
-            api.submitTranscript(uploadId, transcriptOf(lines))
+            api.submitTranscript(uploadId, transcriptOf(lines, SpeakerNames.read(t.speakerNames)))
         } catch (e: IngestHttpException) {
             // 409: it already has one. Anything else that won't change by trying again is left alone too,
             // except 404, which is a Foundry that can't take transcripts yet.
-            if (!e.retryable && e.status != 404 && e.status != 401) transcripts.markSent(recordingId)
+            if (!e.retryable && e.status != 404 && e.status != 401) transcripts.markSent(recordingId, taken = false)
             return false
         } catch (_: IOException) {
             return false // still unsent, so the next poll tries again; if it did arrive, that gets a 409
         }
-        transcripts.markSent(recordingId)
+        transcripts.markSent(recordingId, taken = true)
+        // Named while it was on its way: send the names after it.
+        val now = SpeakerNames.read(transcripts.get(recordingId)?.speakerNames)
+        val was = SpeakerNames.read(t.speakerNames)
+        if (now != was) try {
+            api.nameSpeakers(uploadId, (was.keys + now.keys).associate { SpeakerNames.voice(it) to now[it].orEmpty() })
+        } catch (_: IOException) { } // the transcript is there, and they can be named again
         return true
     }
 
@@ -336,13 +343,13 @@ class OutboxProcessor(
 }
 
 /** Lines as the contract wants them: timed text, and one turn per run of the same speaker. */
-internal fun transcriptOf(lines: List<TranscriptLineEntity>): TranscriptDto {
+internal fun transcriptOf(lines: List<TranscriptLineEntity>, names: Map<Int, String> = emptyMap()): TranscriptDto {
     val turns = ArrayList<SpeakerSpanDto>()
     for (l in lines) {
-        val who = "SPEAKER_%02d".format((l.speaker ?: continue) - 1)
+        val who = SpeakerNames.voice(l.speaker ?: continue)
         val last = turns.lastOrNull()
         if (last?.speaker == who) turns[turns.lastIndex] = last.copy(end = l.endMs / 1000.0)
         else turns += SpeakerSpanDto(l.startMs / 1000.0, l.endMs / 1000.0, who)
     }
-    return TranscriptDto("en", lines.map { TextSpanDto(it.startMs / 1000.0, it.endMs / 1000.0, it.text) }, turns)
+    return TranscriptDto("en", lines.map { TextSpanDto(it.startMs / 1000.0, it.endMs / 1000.0, it.text) }, turns, names.mapKeys { SpeakerNames.voice(it.key) }.ifEmpty { null })
 }

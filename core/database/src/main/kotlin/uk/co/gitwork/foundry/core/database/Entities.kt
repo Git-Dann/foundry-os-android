@@ -134,6 +134,10 @@ data class TranscriptEntity(
     /** Foundry has it (or no longer needs it). */
     val sent: Boolean,
     val updatedAtEpochMs: Long,
+    /** Who each speaker is, as [SpeakerNames] writes it. */
+    val speakerNames: String? = null,
+    /** Foundry's transcript is this one, so its speakers are the same people. Not so if it had already made its own. */
+    @ColumnInfo(defaultValue = "0") val taken: Boolean = false,
 )
 
 @Entity(

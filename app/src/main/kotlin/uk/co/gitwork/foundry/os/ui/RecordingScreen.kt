@@ -44,6 +44,7 @@ import kotlinx.coroutines.launch
 import uk.co.gitwork.foundry.core.audio.RecordingService
 import uk.co.gitwork.foundry.core.database.OutboxEntity
 import uk.co.gitwork.foundry.core.database.RecordingEntity
+import uk.co.gitwork.foundry.core.database.SpeakerNames
 import uk.co.gitwork.foundry.core.database.TranscriptEntity
 import uk.co.gitwork.foundry.core.database.TranscriptLineEntity
 import uk.co.gitwork.foundry.core.database.TranscriptState
@@ -80,6 +81,7 @@ fun RecordingScreen(container: AppContainer, id: String, onSettings: () -> Unit 
     val c = FoundryTheme.colors
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
 
     val r = found?.single()
@@ -92,6 +94,7 @@ fun RecordingScreen(container: AppContainer, id: String, onSettings: () -> Unit 
         }
         return
     }
+    val names = remember(transcript) { SpeakerNames.read(transcript?.speakerNames) }
     val clips = remember(segments) { segments.filter { it.complete && it.bytes > 0 }.map { Clip(File(context.filesDir, it.relativePath), it.durationMs) } }
     val player = rememberPlayer(clips)
 
@@ -114,7 +117,7 @@ fun RecordingScreen(container: AppContainer, id: String, onSettings: () -> Unit 
             }
         }
         Appear(1) {
-            TranscriptCard(container, r, transcript, lines, SpeechPack.TRANSCRIPTION in installed, player, onCopy = { copy(context, r.title, lines) }, onShare = { share(context, r.title, lines) }) {
+            TranscriptCard(container, r, transcript, lines, SpeechPack.TRANSCRIPTION in installed, player, names, onName = { naming = true }, onCopy = { copy(context, r.title, lines, names) }, onShare = { share(context, r.title, lines, names) }) {
                 scope.launch { container.transcribe(id, again = true) }
             }
         }
@@ -135,20 +138,24 @@ fun RecordingScreen(container: AppContainer, id: String, onSettings: () -> Unit 
             }
         }
     }
+    if (naming) SpeakersDialog(
+        lines.mapNotNull { it.speaker }.distinct().sorted().map { n -> Voice("$n", "Speaker $n", names[n].orEmpty(), lines.first { it.speaker == n }.text) },
+        { naming = false },
+    ) { said -> container.nameSpeakers(id, said.mapKeys { it.key.toInt() }) }
     if (renaming) RenameDialog(r.title, { renaming = false }) { container.rename(id, it) }
     if (deleting) DeleteRecordingDialog(container, r, { deleting = false }) { deleting = false; onBack() }
 }
 
-private fun plain(lines: List<TranscriptLineEntity>) = lines.joinToString("\n") { l -> listOfNotNull(l.speaker?.let { "Speaker $it:" }, l.text).joinToString(" ") }
+private fun plain(lines: List<TranscriptLineEntity>, names: Map<Int, String>) = lines.joinToString("\n") { l -> listOfNotNull(l.speaker?.let { "${SpeakerNames.label(it, names)}:" }, l.text).joinToString(" ") }
 
 /** Android's own share sheet. Nothing goes anywhere until they pick where. */
-private fun share(context: Context, title: String, lines: List<TranscriptLineEntity>) {
-    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, title).putExtra(Intent.EXTRA_TEXT, "$title\n\n${plain(lines)}")
+private fun share(context: Context, title: String, lines: List<TranscriptLineEntity>, names: Map<Int, String>) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, title).putExtra(Intent.EXTRA_TEXT, "$title\n\n${plain(lines, names)}")
     context.startActivity(Intent.createChooser(send, "Share transcript"))
 }
 
-private fun copy(context: Context, title: String, lines: List<TranscriptLineEntity>) {
-    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(title, plain(lines)))
+private fun copy(context: Context, title: String, lines: List<TranscriptLineEntity>, names: Map<Int, String>) {
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(title, plain(lines, names)))
     if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show() // later Androids say so themselves
 }
 
@@ -169,7 +176,7 @@ private fun PlayLine(atMs: Long, label: String, icon: androidx.compose.ui.graphi
 @Composable
 private fun TranscriptCard(
     container: AppContainer, r: RecordingEntity, t: TranscriptEntity?, lines: List<TranscriptLineEntity>, canMake: Boolean,
-    player: RecordingPlayer, onCopy: () -> Unit, onShare: () -> Unit, onAgain: () -> Unit,
+    player: RecordingPlayer, names: Map<Int, String>, onName: () -> Unit, onCopy: () -> Unit, onShare: () -> Unit, onAgain: () -> Unit,
 ) {
     val c = FoundryTheme.colors
     // One heading per person speaking, not per sentence.
@@ -186,10 +193,11 @@ private fun TranscriptCard(
             runs.forEach { run ->
                 val here = player.playing && player.positionMs in run.first().startMs..run.last().endMs
                 Column {
-                    PlayLine(run[0].startMs, run[0].speaker?.let { "Speaker $it" } ?: "", FoundryIcons.Play) { player.playFrom(run[0].startMs) }
+                    PlayLine(run[0].startMs, run[0].speaker?.let { SpeakerNames.label(it, names) } ?: "", FoundryIcons.Play) { player.playFrom(run[0].startMs) }
                     SelectionContainer { Text(run.joinToString(" ") { it.text }, style = FoundryType.bodyMd, color = if (here) c.brand else c.text1) }
                 }
             }
+            if (ready && lines.any { it.speaker != null }) FoundryButton("Name the speakers", onName, icon = FoundryIcons.Pencil)
             if (ready) {
                 Text("Written out on this phone in ${RecordingService.formatElapsed(t!!.workMs)}. Check names and numbers before you rely on them.", style = FoundryType.caption, color = c.text4)
                 if (canMake) FoundryButton("Write it out again", onAgain, variant = ButtonVariant.TERTIARY, icon = FoundryIcons.Retry)

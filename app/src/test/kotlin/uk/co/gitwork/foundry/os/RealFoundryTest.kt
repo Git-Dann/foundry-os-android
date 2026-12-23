@@ -110,6 +110,7 @@ class RealFoundryTest {
             }
             c.database.transcripts().run {
                 upsert(TranscriptEntity(id, TranscriptState.READY, 4_000, 900, 1, null, false, 0))
+                setSpeakerNames(id, "1=Dana")
                 upsertLines(listOf(TranscriptLineEntity(id, 0, 100, 1_900, 1, "The homepage hero needs to go."), TranscriptLineEntity(id, 1, 2_100, 3_800, 1, "Sam sends new copy by Friday.")))
             }
 
@@ -130,6 +131,10 @@ class RealFoundryTest {
         runBlocking {
             assertEquals("Northwind", c.osApi.meeting(meetingId).client?.name)
             assertEquals("The homepage hero needs to go. Sam sends new copy by Friday.", c.osApi.meeting(meetingId).transcriptData!!.joinToString(" ") { it.text })
+            assertEquals("named before it was sent", setOf("Dana"), c.osApi.meeting(meetingId).transcriptData!!.map { it.speaker }.toSet())
+            assertNull(c.nameSpeakers(id, mapOf(1 to "Robin")))
+            assertEquals("and changed after", setOf("Robin"), c.osApi.meeting(meetingId).transcriptData!!.map { it.speaker }.toSet())
+            c.osApi.nameSpeakers(meetingId, mapOf("SPEAKER_00" to "Alex")) // on the web; the phone picks it up when it looks
             assertNull(c.rename(id, "  Homepage thoughts "))
             assertEquals("Homepage thoughts", c.osApi.meeting(meetingId).title)
             assertEquals("Homepage thoughts", dao.get(id)!!.title)
@@ -156,6 +161,7 @@ class RealFoundryTest {
         ui.waitUntil(5_000) { runBlocking { dao.get(id)!!.title == "Homepage plan" } }
         ui.onNodeWithText("Homepage plan").performClick()
         waitFor("Who can see it".uppercase()); picture("e2e-meeting")
+        ui.waitUntil(5_000) { runBlocking { c.database.transcripts().get(id) }!!.speakerNames == "1=Alex" }
         assertEquals("matched up with the phone's copy", meetingId, runBlocking { dao.get(id)!!.meetingId })
 
         // Move it to another client from its page, then look at it from the recording.

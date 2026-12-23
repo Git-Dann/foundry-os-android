@@ -78,8 +78,9 @@ class FakeTranscriptDao : TranscriptDao() {
     override fun observeLines(id: String): Flow<List<TranscriptLineEntity>> = MutableStateFlow(emptyList())
     override suspend fun upsertLines(lines: List<TranscriptLineEntity>) { lines.forEach { text[it.recordingId to it.lineIndex] = it } }
     override suspend fun deleteLines(id: String) { text.keys.removeAll { it.first == id } }
-    override suspend fun markUnsent(id: String) { rows[id]?.let { rows[id] = it.copy(sent = false) } }
-    override suspend fun markSent(id: String) { rows[id]?.let { rows[id] = it.copy(sent = true) } }
+    override suspend fun markUnsent(id: String) { rows[id]?.let { rows[id] = it.copy(sent = false, taken = false) } }
+    override suspend fun markSent(id: String, taken: Boolean) { rows[id]?.let { rows[id] = it.copy(sent = true, taken = taken) } }
+    override suspend fun setSpeakerNames(id: String, names: String?) { rows[id]?.let { rows[id] = it.copy(speakerNames = names) } }
     override suspend fun search(pattern: String, limit: Int) = emptyList<TranscriptHit>()
 }
 
@@ -124,7 +125,11 @@ class FakeIngestApi : IngestApi {
     override suspend fun submitTranscript(uploadId: String, transcript: TranscriptDto) {
         transcriptFailure?.let { throw it }
         transcripts += transcript
+        duringTranscript()
     }
+    var duringTranscript: suspend () -> Unit = {}
+    val named = mutableListOf<Map<String, String>>()
+    override suspend fun nameSpeakers(uploadId: String, names: Map<String, String>) { named += names }
     val filed = mutableListOf<Pair<String, String?>>()
     var filingFailure: Exception? = null
     override suspend fun fileUnder(uploadId: String, clientId: String?) {

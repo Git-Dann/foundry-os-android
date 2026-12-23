@@ -1,6 +1,7 @@
 package uk.co.gitwork.foundry.os.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -156,6 +157,45 @@ fun RenameDialog(name: String, onDismiss: () -> Unit, save: suspend (String) -> 
         confirmButton = {
             FoundryButton(if (busy) "Saving" else "Save", { busy = true; scope.launch { error = save(text); busy = false; if (error == null) onDismiss() } },
                 variant = ButtonVariant.PRIMARY, enabled = !busy && text.isNotBlank() && text.trim() != name)
+        },
+        dismissButton = { FoundryButton("Cancel", onDismiss, variant = ButtonVariant.TERTIARY, enabled = !busy) },
+    )
+}
+
+/** A voice in a transcript: how it's known now, and something it said to tell it by. */
+class Voice(val key: String, val label: String, val name: String, val said: String)
+
+/** Say who each voice is. [save] gets every name, blank for none, and returns what went wrong, or null. */
+@Composable
+fun SpeakersDialog(voices: List<Voice>, onDismiss: () -> Unit, save: suspend (Map<String, String>) -> String?) {
+    val c = FoundryTheme.colors
+    val scope = rememberCoroutineScope()
+    var names by remember { mutableStateOf(voices.associate { it.key to it.name }) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() }, containerColor = c.surface0, shape = RoundedCornerShape(14.dp),
+        title = { Text("Who's speaking?", style = FoundryType.heading4) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(FoundrySpacing.md)) {
+                voices.forEach { v ->
+                    Column(verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xxs)) {
+                        Text(v.label, style = FoundryType.bodySm, color = c.text1)
+                        Text("\u201c${v.said}\u201d", style = FoundryType.caption, color = c.text4, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        OutlinedTextField(
+                            names[v.key].orEmpty(), { names = names + (v.key to it.take(60)) }, Modifier.fillMaxWidth().semantics { contentDescription = "Name for ${v.label}" },
+                            textStyle = FoundryType.bodyMd, shape = RoundedCornerShape(8.dp), singleLine = true, placeholder = { Text("Name", style = FoundryType.bodyMd, color = c.text4) },
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.brand, unfocusedBorderColor = c.border1),
+                        )
+                    }
+                }
+                error?.let { Text(it, style = FoundryType.bodySm, color = c.dangerText) }
+            }
+        },
+        confirmButton = {
+            FoundryButton(if (busy) "Saving" else "Save", { busy = true; scope.launch { error = save(names); busy = false; if (error == null) onDismiss() } },
+                variant = ButtonVariant.PRIMARY, enabled = !busy && voices.any { names[it.key].orEmpty().trim() != it.name })
         },
         dismissButton = { FoundryButton("Cancel", onDismiss, variant = ButtonVariant.TERTIARY, enabled = !busy) },
     )
