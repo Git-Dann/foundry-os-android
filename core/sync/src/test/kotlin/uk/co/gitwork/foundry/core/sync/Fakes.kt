@@ -35,6 +35,7 @@ class FakeRecordingDao : RecordingDao {
     override suspend fun markClientSent(id: String, clientId: String?, error: String?) {
         recs.value[id]?.takeIf { it.clientId == clientId }?.let { upsert(it.copy(clientSent = true, clientError = error)) }
     }
+    override suspend fun matchFoundry(remoteId: String, meetingId: String, title: String, clientId: String?, clientName: String?) = Unit
     override suspend fun setMeeting(remoteId: String, meetingId: String) { recs.value.values.filter { it.remoteId == remoteId }.forEach { upsert(it.copy(meetingId = meetingId)) } }
     override suspend fun byRemoteId(remoteId: String) = recs.value.values.firstOrNull { it.remoteId == remoteId }
     override suspend fun setTitle(id: String, title: String, now: Long) { recs.value[id]?.let { upsert(it.copy(title = title)) } }

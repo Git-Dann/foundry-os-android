@@ -56,10 +56,10 @@ In the app: **Settings (05)**
 - Tap **Save**
 
 ## 9. Test recording and sync
-1. **Capture (02)** → allow microphone and notifications → record 20 seconds → stop.
+1. **Record** → allow microphone and notifications → record 20 seconds → stop.
 2. Open the recording → **Queue for sync**. You can switch Wi-Fi off first to check it waits, then switch it back on.
 3. Settings → **Sync now**.
-4. **Inbox (03)** shows the receipt from the test server. It's honest: transcription isn't built yet, so the receipt says the audio was received and verified, not transcribed.
+4. **Inbox** shows the receipt from the test server. It's honest: transcription isn't built yet, so the receipt says the audio was received and verified, not transcribed.
 
 Recovery test: start a recording, then swipe the app away or restart the phone. Reopen it and the recording should be there, marked as recovered.
 

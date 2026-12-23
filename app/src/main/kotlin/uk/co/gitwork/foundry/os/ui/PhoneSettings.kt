@@ -191,7 +191,7 @@ fun SetupCard(container: AppContainer, onSettings: () -> Unit) {
     )
     if (hidden || left.isEmpty()) return
     val c = FoundryTheme.colors
-    WidgetCard(5, "Finish setting up") {
+    WidgetCard(0, "Finish setting up") {
         Column(verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
             left.forEach { Text("• $it", style = FoundryType.bodySm, color = c.text2) }
             FlowButtons {

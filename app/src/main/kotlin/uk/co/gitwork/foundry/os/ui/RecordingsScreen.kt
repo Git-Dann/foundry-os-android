@@ -50,6 +50,8 @@ import uk.co.gitwork.foundry.designsystem.components.Skeleton
 import uk.co.gitwork.foundry.designsystem.tokens.FoundrySpacing
 import uk.co.gitwork.foundry.designsystem.tokens.FoundryType
 import uk.co.gitwork.foundry.os.AppContainer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 
 enum class RecordingFilter(val label: String) { ALL("All"), PHONE("Not sent"), FOUNDRY("In Foundry"), FILED("With a client") }
 
@@ -107,13 +109,14 @@ private fun SwipeToDelete(onDelete: () -> Unit, content: @Composable () -> Unit)
     val c = FoundryTheme.colors
     val scope = rememberCoroutineScope()
     val x = remember { Animatable(0f) }
+    val haptics = LocalHapticFeedback.current
     val reach = with(LocalDensity.current) { 96.dp.toPx() }
     Box(Modifier.fillMaxWidth().clip(card).semantics { customActions = listOf(CustomAccessibilityAction("Delete") { onDelete(); true }) }) {
         if (x.value < 0f) Row(Modifier.matchParentSize().background(c.dangerSoft).padding(end = FoundrySpacing.md), Arrangement.End, Alignment.CenterVertically) { Icon(FoundryIcons.Bin, null, Modifier.size(22.dp), c.dangerText) }
         Box(
             Modifier.offset { IntOffset(x.value.roundToInt(), 0) }.draggable(
                 rememberDraggableState { d -> scope.launch { x.snapTo((x.value + d).coerceIn(-reach * 1.4f, 0f)) } }, Orientation.Horizontal,
-                onDragStopped = { if (x.value <= -reach) onDelete(); x.animateTo(0f) },
+                onDragStopped = { if (x.value <= -reach) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onDelete() }; x.animateTo(0f) },
             ),
         ) { content() }
     }

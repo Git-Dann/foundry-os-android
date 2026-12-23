@@ -75,6 +75,39 @@ paths:
         '409': { description: Already transcribed or being transcribed }
         '422': { description: No words in it }
         '404': { $ref: '#/components/responses/Error' }
+  /api/os/v1/uploads/{uploadId}:
+    patch:
+      summary: Rename your recording
+      parameters: [ { name: uploadId, in: path, required: true, schema: { type: string } } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [title], properties: { title: { type: string, minLength: 1, maxLength: 200 } } } } }
+      responses:
+        '200': { description: Renamed }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      summary: Delete your recording for good, with its audio, transcript and notes
+      description: Already gone is still 200, with deleted false.
+      parameters: [ { name: uploadId, in: path, required: true, schema: { type: string } } ]
+      responses:
+        '200': { description: Deleted, content: { application/json: { schema: { type: object, properties: { deleted: { type: boolean } } } } } }
+  /api/os/v1/uploads/{uploadId}/client:
+    put:
+      summary: File your recording under a client, or under none
+      parameters: [ { name: uploadId, in: path, required: true, schema: { type: string } } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [clientId], properties: { clientId: { type: string, nullable: true } } } } }
+      responses:
+        '200': { description: Filed }
+        '403': { description: Not a client you can open }
+        '409': { description: Upload not complete yet. Try again later. }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/os/v1/clients:
+    get:
+      summary: The clients you can file a recording under
+      responses:
+        '200': { description: 'clients: [{ id, name }]' }
   /api/os/v1/today:
     get:
       summary: The person's meetings, dated tasks and open action items, for the home screen

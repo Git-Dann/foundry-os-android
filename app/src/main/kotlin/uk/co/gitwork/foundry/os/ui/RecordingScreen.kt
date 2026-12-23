@@ -3,6 +3,7 @@ package uk.co.gitwork.foundry.os.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -111,7 +112,7 @@ fun RecordingScreen(container: AppContainer, id: String, onSettings: () -> Unit 
             }
         }
         Appear(1) {
-            TranscriptCard(container, r, transcript, lines, SpeechPack.TRANSCRIPTION in installed, player, onCopy = { copy(context, r.title, lines) }) {
+            TranscriptCard(container, r, transcript, lines, SpeechPack.TRANSCRIPTION in installed, player, onCopy = { copy(context, r.title, lines) }, onShare = { share(context, r.title, lines) }) {
                 scope.launch { container.transcribe(id, again = true) }
             }
         }
@@ -136,9 +137,16 @@ fun RecordingScreen(container: AppContainer, id: String, onSettings: () -> Unit 
     if (deleting) DeleteRecordingDialog(container, r, { deleting = false }) { deleting = false; onBack() }
 }
 
+private fun plain(lines: List<TranscriptLineEntity>) = lines.joinToString("\n") { l -> listOfNotNull(l.speaker?.let { "Speaker $it:" }, l.text).joinToString(" ") }
+
+/** Android's own share sheet. Nothing goes anywhere until they pick where. */
+private fun share(context: Context, title: String, lines: List<TranscriptLineEntity>) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, title).putExtra(Intent.EXTRA_TEXT, "$title\n\n${plain(lines)}")
+    context.startActivity(Intent.createChooser(send, "Share transcript"))
+}
+
 private fun copy(context: Context, title: String, lines: List<TranscriptLineEntity>) {
-    val text = lines.joinToString("\n") { l -> listOfNotNull(l.speaker?.let { "Speaker $it:" }, l.text).joinToString(" ") }
-    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(title, text))
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(title, plain(lines)))
     if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show() // later Androids say so themselves
 }
 
@@ -159,7 +167,7 @@ private fun PlayLine(atMs: Long, label: String, icon: androidx.compose.ui.graphi
 @Composable
 private fun TranscriptCard(
     container: AppContainer, r: RecordingEntity, t: TranscriptEntity?, lines: List<TranscriptLineEntity>, canMake: Boolean,
-    player: RecordingPlayer, onCopy: () -> Unit, onAgain: () -> Unit,
+    player: RecordingPlayer, onCopy: () -> Unit, onShare: () -> Unit, onAgain: () -> Unit,
 ) {
     val c = FoundryTheme.colors
     // One heading per person speaking, not per sentence.
@@ -170,7 +178,7 @@ private fun TranscriptCard(
         }
     }
     val ready = t?.state == TranscriptState.READY && lines.isNotEmpty()
-    WidgetCard(2, "Transcript", trailing = if (lines.isNotEmpty()) ({ IconAction(FoundryIcons.Copy, "Copy transcript", onCopy) }) else null) {
+    WidgetCard(2, "Transcript", trailing = if (lines.isNotEmpty()) ({ Row { IconAction(FoundryIcons.Share, "Share transcript", onShare); IconAction(FoundryIcons.Copy, "Copy transcript", onCopy) } }) else null) {
         Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(FoundrySpacing.sm)) {
             TranscriptStatus(container, r, t, hasWords = lines.isNotEmpty())
             runs.forEach { run ->

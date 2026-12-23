@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -66,7 +66,7 @@ fun WidgetCard(
 fun WidgetHeader(number: Int, title: String, trailing: (@Composable () -> Unit)? = null) {
     val c = FoundryTheme.colors
     Row(
-        Modifier.fillMaxWidth().height(FoundrySize.widgetHeader).padding(horizontal = FoundrySpacing.md),
+        Modifier.fillMaxWidth().heightIn(min = FoundrySize.widgetHeader).padding(horizontal = FoundrySpacing.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {

@@ -61,7 +61,7 @@ fun MeetingScreen(container: AppContainer, id: String, onOpenRecording: (String)
         runCatching { container.osApi.meeting(id) }.onSuccess { m ->
             meeting = m
             m.osUpload?.let { up ->
-                container.database.recordings().setMeeting(up.id, id)
+                container.database.recordings().run { setMeeting(up.id, id); matchFoundry(up.id, id, m.title, m.client?.id, m.client?.name) }
                 here = container.database.recordings().byRemoteId(up.id)
                 here?.let { container.database.inbox().markReadFor(it.id) }
             }

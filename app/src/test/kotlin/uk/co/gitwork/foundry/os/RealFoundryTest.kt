@@ -135,6 +135,9 @@ class RealFoundryTest {
             assertEquals("Homepage thoughts", dao.get(id)!!.title)
         }
 
+        // Renamed on the web since: the phone catches up when it next looks.
+        runBlocking { c.osApi.renameMeeting(meetingId, "Homepage plan") }
+
         // The screens, with what Foundry really sends.
         var screen by mutableStateOf("inbox")
         var closed = 0
@@ -149,8 +152,9 @@ class RealFoundryTest {
                 }
             }
         }
-        waitFor("Homepage thoughts"); picture("e2e-inbox")
-        ui.onNodeWithText("Homepage thoughts").performClick()
+        waitFor("Homepage plan"); picture("e2e-inbox")
+        ui.waitUntil(5_000) { runBlocking { dao.get(id)!!.title == "Homepage plan" } }
+        ui.onNodeWithText("Homepage plan").performClick()
         waitFor("Who can see it".uppercase()); picture("e2e-meeting")
         assertEquals("matched up with the phone's copy", meetingId, runBlocking { dao.get(id)!!.meetingId })
 

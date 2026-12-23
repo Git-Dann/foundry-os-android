@@ -83,3 +83,16 @@ Tested off-device only. "Rendered" means the real screen was drawn in Robolectri
 | Voice assistant on the power button | Built, panel rendered; microphone and power button untested | `AssistActivity.kt`, `Conversation.kt`, `ScreensTest` |
 | Spoken answers | Built; real voice tested on x86 (transcribed back word for word) | `VoiceOutput.kt`, `RealSpeechTest` |
 | Kiosk that allows pinned apps | Built, untested on a device | `DedicatedPhone.kt` |
+
+## Easier to use (2026-12-23)
+| Item | Status | Evidence |
+|---|---|---|
+| Back at the top of every sub-screen, icons, motion | Built, rendered | `TopBar.kt`, `Motion.kt`, `ScreensTest` |
+| Says why there's no transcript, with the button that helps | Built | `TranscriptNotice.kt`, `TranscriptNoticeTest` |
+| Player: seek, tap a line or a bookmark to hear it | Built; **sound untested on a device** | `Player.kt`, `TranscriptNoticeTest` |
+| All recordings: search, filters, slide to delete | Built, rendered | `RecordingsScreen.kt`, `ScreensTest` |
+| Rename and delete, here and in Foundry | Verified against a real Foundry run locally | `RealFoundryTest`, `ScreensTest` |
+| File under a client, before or after sending | Verified against a real Foundry run locally | `RealFoundryTest`, `OutboxProcessorTest` |
+| Record, and be reminded you're recording, from any screen | Built, rendered | `FoundryRoot.kt`, `ScreensTest` |
+
+Filing, renaming and deleting in Foundry need its §449 routes. Against an older Foundry the phone says so, and changes nothing.

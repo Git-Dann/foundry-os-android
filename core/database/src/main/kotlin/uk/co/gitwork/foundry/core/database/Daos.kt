@@ -69,6 +69,10 @@ interface RecordingDao {
     @Query("UPDATE recordings SET meetingId = :meetingId WHERE remoteId = :remoteId AND meetingId IS NOT :meetingId")
     suspend fun setMeeting(remoteId: String, meetingId: String)
 
+    /** What Foundry now has for a recording, so a change made on the web shows here. A choice still to be sent wins. */
+    @Query("UPDATE recordings SET meetingId = :meetingId, title = :title, clientId = :clientId, clientName = :clientName, clientError = NULL WHERE remoteId = :remoteId AND clientSent = 1")
+    suspend fun matchFoundry(remoteId: String, meetingId: String, title: String, clientId: String?, clientName: String?)
+
     @Query("SELECT * FROM recordings WHERE remoteId = :remoteId LIMIT 1")
     suspend fun byRemoteId(remoteId: String): RecordingEntity?
 

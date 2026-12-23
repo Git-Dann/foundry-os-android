@@ -62,6 +62,8 @@ import uk.co.gitwork.foundry.designsystem.FoundryIcons
 import uk.co.gitwork.foundry.designsystem.components.Appear
 import uk.co.gitwork.foundry.designsystem.components.SyncStateBadge
 import uk.co.gitwork.foundry.designsystem.components.Waveform
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 
 class CaptureViewModel(private val engine: CaptureEngine, localOnlyByDefault: Boolean) : ViewModel() {
     val status: StateFlow<CaptureStatus> = engine.status
@@ -134,6 +136,7 @@ fun CaptureScreen(container: AppContainer, onOpenRecording: (String) -> Unit) {
     }
 
     val active = status as? CaptureStatus.Active
+    val haptics = LocalHapticFeedback.current
     var marked by remember(active?.recordingId) { mutableIntStateOf(0) }
     Column(
         Modifier.verticalScroll(rememberScrollState()).padding(FoundrySpacing.md),
@@ -162,7 +165,7 @@ fun CaptureScreen(container: AppContainer, onOpenRecording: (String) -> Unit) {
                 AnimatedVisibility(active != null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
                         FoundryButton(if (active?.paused == true) "Resume" else "Pause", { if (active?.paused == true) vm.resume() else vm.pause() }, icon = if (active?.paused == true) FoundryIcons.Play else FoundryIcons.Pause)
-                        FoundryButton(if (marked > 0) "Bookmarked ($marked)" else "Bookmark", { vm.bookmark(); marked++ }, icon = FoundryIcons.Bookmark)
+                        FoundryButton(if (marked > 0) "Bookmarked ($marked)" else "Bookmark", { vm.bookmark(); marked++; haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }, icon = FoundryIcons.Bookmark)
                     }
                 }
                 AnimatedVisibility(active == null) { Text("Tap to record", style = FoundryType.bodySm, color = c.text3) }
@@ -174,8 +177,10 @@ fun CaptureScreen(container: AppContainer, onOpenRecording: (String) -> Unit) {
             Text(it, style = FoundryType.bodySm, color = c.dangerText, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
 
+        (status as? CaptureStatus.Stopped)?.let { Saved(container, it, onOpenRecording) }
+
         AnimatedVisibility(active == null) {
-            WidgetCard(2, "What it is") {
+            WidgetCard(if (status is CaptureStatus.Stopped) 3 else 2, if (status is CaptureStatus.Stopped) "Next time" else "What it is") {
                 Column(verticalArrangement = Arrangement.spacedBy(FoundrySpacing.sm)) {
                     Chips(CaptureMode.entries, mode, { it.label }) { vm.mode.value = it }
                     Toggle("Keep this one on the phone only", localOnly) { vm.localOnly.value = it }
@@ -183,7 +188,6 @@ fun CaptureScreen(container: AppContainer, onOpenRecording: (String) -> Unit) {
             }
         }
 
-        (status as? CaptureStatus.Stopped)?.let { Saved(container, it, onOpenRecording) }
     }
 }
 
@@ -197,7 +201,7 @@ private fun Saved(container: AppContainer, s: CaptureStatus.Stopped, onOpen: (St
     val rec = r ?: return // deleted since
     var renaming by remember { mutableStateOf(false) }
     Appear {
-        WidgetCard(3, "Just recorded", contentPadding = PaddingValues(0.dp), trailing = { if (rec.localOnly) StatusBadge("Phone only", Tone.NEUTRAL) else SyncStateBadge(rec.syncState) }) {
+        WidgetCard(2, "Just recorded", contentPadding = PaddingValues(0.dp), trailing = { if (rec.localOnly) StatusBadge("Phone only", Tone.NEUTRAL) else SyncStateBadge(rec.syncState) }) {
             Column {
                 Column(Modifier.padding(FoundrySpacing.md), verticalArrangement = Arrangement.spacedBy(FoundrySpacing.sm)) {
                     Text(rec.title, style = FoundryType.heading5, color = c.text1)
@@ -213,7 +217,7 @@ private fun Saved(container: AppContainer, s: CaptureStatus.Stopped, onOpen: (St
                     TranscriptStatus(container, rec, t, hasWords = lines.isNotEmpty())
                     if (lines.isNotEmpty()) Text("“${lines.joinToString(" ") { it.text }}”", style = FoundryType.bodyMd, color = c.text1, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     Row(horizontalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
-                        FoundryButton("Open", { onOpen(rec.id) }, variant = ButtonVariant.PRIMARY, icon = FoundryIcons.Notes)
+                        FoundryButton("Open", { onOpen(rec.id) }, icon = FoundryIcons.Notes)
                         FoundryButton("Rename", { renaming = true }, icon = FoundryIcons.Pencil)
                     }
                 }

@@ -46,7 +46,7 @@ fun Appear(index: Int = 0, modifier: Modifier = Modifier, content: @Composable (
     val shown = remember { Animatable(if (seen || still) 1f else 0f) }
     LaunchedEffect(Unit) {
         seen = true
-        shown.animateTo(1f, tween(FoundryMotion.emphasisedMillis, index.coerceAtMost(8) * 45, FastOutSlowInEasing))
+        shown.animateTo(1f, tween(FoundryMotion.emphasisedMillis, if (index > 8) 0 else index * 45 /* one you scroll to doesn't queue */, FastOutSlowInEasing))
     }
     Box(modifier.graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * 20.dp.toPx() }) { content() }
 }

@@ -60,7 +60,7 @@ fun InboxScreen(container: AppContainer, onOpenRecording: (String) -> Unit, onOp
         if (!container.foundryReady) { meetings = emptyList(); return }
         runCatching { container.osApi.meetings() }.onSuccess { list ->
             meetings = list; error = null
-            list.forEach { m -> m.osUpload?.let { dao.setMeeting(it.id, m.id) } }
+            list.forEach { m -> m.osUpload?.let { dao.setMeeting(it.id, m.id); dao.matchFoundry(it.id, m.id, m.title, m.client?.id, m.client?.name) } }
         }.onFailure { error = "Couldn't reach Foundry, so this may be out of date."; if (meetings == null) meetings = emptyList() }
     }
     LaunchedEffect(Unit) { load() }

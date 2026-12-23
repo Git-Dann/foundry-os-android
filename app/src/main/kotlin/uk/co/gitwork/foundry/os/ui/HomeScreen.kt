@@ -147,7 +147,7 @@ fun HomeScreen(container: AppContainer, launcher: Boolean, go: HomeActions) {
                 if (hosts.isNotEmpty()) Need(if (online > 0) "Agents: ${plural(online, "machine")} ready" else "Agents: no machine online", if (online > 0) Tone.SUCCESS else Tone.NEUTRAL, if (online > 0) "Online" else "Offline", go.agents) else null,
             )
             if (needs.isNotEmpty()) item(key = "needs") {
-                WidgetCard(4, "Needs you", contentPadding = PaddingValues(0.dp)) {
+                WidgetCard(0, "Needs you", contentPadding = PaddingValues(0.dp)) {
                     Column { needs.forEachIndexed { i, n -> if (i > 0) HorizontalDivider(color = c.border3); Line(n.text, null, { StatusBadge(n.badge, n.tone) }, n.open) } }
                 }
             }
@@ -155,7 +155,7 @@ fun HomeScreen(container: AppContainer, launcher: Boolean, go: HomeActions) {
             item(key = "setup") { SetupCard(container, go.settings) }
 
             item(key = "recent") {
-                Appear(3) { WidgetCard(6, "Recent recordings", contentPadding = PaddingValues(0.dp), trailing = { if (recordings.isNotEmpty()) FoundryButton("See all", go.recordings, variant = ButtonVariant.TERTIARY) }) {
+                Appear(3) { WidgetCard(0, "Recent recordings", contentPadding = PaddingValues(0.dp), trailing = { if (recordings.isNotEmpty()) FoundryButton("See all", go.recordings, variant = ButtonVariant.TERTIARY) }) {
                     Column {
                         if (recordings.isEmpty()) Text("Nothing yet. Your recordings appear here, with where each one is up to.",
                             style = FoundryType.bodySm, color = c.text3, modifier = Modifier.padding(FoundrySpacing.md))
@@ -207,7 +207,7 @@ fun SearchButton(label: String, onClick: () -> Unit) {
 private fun Today(d: DayFeed.State.Loaded, view: DayView, now: Instant, recording: Boolean, go: HomeActions) {
     val c = FoundryTheme.colors
     val context = LocalContext.current
-    WidgetCard(1, if (view.tomorrow) "Tomorrow" else "Today", trailing = { if (d.offline) StatusBadge("As of ${formatWhen(d.fetchedAt)}", Tone.NEUTRAL) }, contentPadding = PaddingValues(0.dp)) {
+    WidgetCard(0, if (view.tomorrow) "Tomorrow" else "Today", trailing = { if (d.offline) StatusBadge("As of ${formatWhen(d.fetchedAt)}", Tone.NEUTRAL) }, contentPadding = PaddingValues(0.dp)) {
         Column {
             if (view.events.isEmpty()) Text(
                 when (d.day.calendar) {
@@ -245,7 +245,7 @@ private fun startsWithin(item: DayView.Item, now: Instant, minutes: Long): Boole
 private fun Tasks(day: OsDay, view: DayView) {
     val c = FoundryTheme.colors
     val context = LocalContext.current
-    WidgetCard(2, "Your tasks", trailing = { if (day.overdue > 0) StatusBadge("${day.overdue} overdue", Tone.DANGER) }, contentPadding = PaddingValues(0.dp)) {
+    WidgetCard(0, "Your tasks", trailing = { if (day.overdue > 0) StatusBadge("${day.overdue} overdue", Tone.DANGER) }, contentPadding = PaddingValues(0.dp)) {
         Column {
             view.tasks.take(5).forEachIndexed { i, t ->
                 if (i > 0) HorizontalDivider(color = c.border3)
@@ -259,7 +259,7 @@ private fun Tasks(day: OsDay, view: DayView) {
 @Composable
 private fun ActionItems(day: OsDay, onOpen: (String) -> Unit, onDone: (String) -> Unit) {
     val c = FoundryTheme.colors
-    WidgetCard(3, "From your recordings", contentPadding = PaddingValues(0.dp)) {
+    WidgetCard(0, "From your recordings", contentPadding = PaddingValues(0.dp)) {
         Column {
             day.actionItems.take(4).forEachIndexed { i, a ->
                 if (i > 0) HorizontalDivider(color = c.border3)

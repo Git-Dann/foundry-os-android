@@ -62,6 +62,8 @@ import uk.co.gitwork.foundry.core.sync.OsDate
 import uk.co.gitwork.foundry.core.sync.OsMeeting
 import uk.co.gitwork.foundry.core.sync.OsPerson
 import uk.co.gitwork.foundry.core.sync.OsTranscriptLine
+import uk.co.gitwork.foundry.core.audio.CaptureStatus
+import uk.co.gitwork.foundry.core.audio.StopReason
 
 /** The real app and its screens, drawn off-device. FOUNDRY_SCREENS=<folder> also saves a picture of each. */
 @RunWith(RobolectricTestRunner::class)
@@ -220,6 +222,49 @@ class ScreensTest {
         show("inbox", until = "homepage hero") { InboxScreen(container, {}, {}) }
         ui.onNodeWithText("The homepage hero", substring = true).performClick(); ui.waitForIdle()
         ui.onNodeWithText("Open recording").assertExists()
+    }
+    @Test fun `recording other people asks whether they've agreed first`() {
+        show("", until = "Tap to record") { CaptureScreen(container) {} }
+        ui.onNodeWithText("Interview").performClick(); ui.waitForIdle()
+        ui.onNodeWithContentDescription("Start recording").performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Everyone OK with recording?").assertIsDisplayed()
+        ui.onNodeWithText("Cancel").performClick(); ui.waitForIdle()
+        assertTrue(container.captureEngine.status.value !is CaptureStatus.Active)
+    }
+
+    /** Someone who needs big text still gets every word and button. */
+    @Test fun `with text at twice the size`() {
+        recordings()
+        val big: @Composable (@Composable () -> Unit) -> Unit = { content ->
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, 2f)) { content() }
+        }
+        show("big-text", until = "Speaker 2") { big { RecordingScreen(container, "r1") {} } }
+        ui.onNodeWithContentDescription("Delete").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Back").assertIsDisplayed()
+    }
+
+    /** Puts the recorder in [s] without a microphone. */
+    @Suppress("UNCHECKED_CAST")
+    private fun recorder(s: CaptureStatus) {
+        val f = container.captureEngine.javaClass.getDeclaredField("_status").apply { isAccessible = true }
+        (f.get(container.captureEngine) as MutableStateFlow<CaptureStatus>).value = s
+    }
+
+    @Test fun `while recording, and just after`() {
+        recordings()
+        recorder(CaptureStatus.Active("r9", "Walking home, pricing ideas", false, 42_000, -14f, false))
+        show("recording-home", until = "00:42") { FoundryRoot(container, MutableStateFlow(null)) }
+        ui.onNodeWithText("Walking home, pricing ideas").assertIsDisplayed().performClick()
+        ui.waitForIdle()
+        ui.onNodeWithText("Bookmark").assertIsDisplayed()
+        ui.onNodeWithText("What it is".uppercase(), substring = true).assertDoesNotExist()
+        repeat(40) { i -> recorder(CaptureStatus.Active("r9", "Walking home, pricing ideas", false, 42_000L + i * 100, -40f + (i * 13 % 35), false)); ui.mainClock.advanceTimeBy(100) }
+        picture("recording-live")
+        recorder(CaptureStatus.Stopped("r2", StopReason.USER))
+        ui.waitUntil(5_000) { ui.onAllNodes(hasText("Saved on this phone, 01:35.")).fetchSemanticsNodes().isNotEmpty() }
+        picture("recording-saved")
+        recorder(CaptureStatus.Idle)
     }
     @Test fun `the whole app, from tab to tab and back`() {
         recordings()
