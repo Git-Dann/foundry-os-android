@@ -216,4 +216,54 @@ class OutboxProcessorTest {
         assertTrue(outbox.ops.isEmpty())
         assertTrue(api.sessions.isEmpty())
     }
+
+    @Test fun `cancelling part way sends nothing more`() = runTest {
+        repo.enqueueRecording("r1", "dev")
+        api.afterPut = { repo.cancel("r1") }
+        drain()
+        assertEquals(1, api.putCalls)
+        assertEquals(0, api.completed)
+        assertEquals(SyncState.CANCELLED, recordings.get("r1")!!.syncState)
+        assertEquals("what did arrive can still be deleted there", "up-1", repo.uploadId("r1"))
+    }
+
+    @Test fun `kept on the phone part way, its transcript doesn't go either`() = runTest {
+        transcripts.upsert(TranscriptEntity("r1", TranscriptState.READY, 3_000, 900, 1, null, false, 0))
+        transcripts.upsertLines(listOf(TranscriptLineEntity("r1", 0, 0, 1_000, 1, "Hello")))
+        repo.enqueueRecording("r1", "dev")
+        api.afterPut = { recordings.setLocalOnly("r1", true, now) }
+        drain()
+        assertEquals(1, api.putCalls)
+        assertTrue(api.transcripts.isEmpty())
+    }
+
+    @Test fun `a new name given while it was sending follows it`() = runTest {
+        repo.enqueueRecording("r1", "dev")
+        api.afterPut = { recordings.setTitle("r1", "Kick-off", now) }
+        drain()
+        assertEquals(listOf("Kick-off"), api.renamed)
+    }
+
+    @Test fun `deleted in Foundry, it's an unsent recording again and can be sent again`() = runTest {
+        repo.enqueueRecording("r1", "dev")
+        processor.runOnce()
+        api.jobFailure = IngestHttpException(404, "Unknown job.")
+        now += 60_000; processor.runOnce()
+        val r = recordings.get("r1")!!
+        assertEquals(SyncState.LOCAL, r.syncState)
+        assertEquals(null, r.remoteId)
+        assertTrue(recordings.segments("r1").none { it.uploaded })
+        api.jobFailure = null
+        assertEquals(EnqueueResult.Queued, repo.enqueueRecording("r1", "dev"))
+        drain()
+        assertEquals(SyncState.COMPLETED, recordings.get("r1")!!.syncState)
+    }
+
+    @Test fun `deleted while its result was arriving, nothing comes back to the inbox`() = runTest {
+        repo.enqueueRecording("r1", "dev")
+        api.jobPollsBeforeDone = 0
+        api.duringJob = { recordings.delete("r1"); inbox.deleteFor("r1"); outbox.deleteFor("r1") }
+        processor.runOnce()
+        assertTrue(inbox.items.isEmpty())
+    }
 }

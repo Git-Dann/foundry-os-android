@@ -21,7 +21,11 @@ import java.io.File
 import java.io.IOException
 
 @Serializable
-internal data class UploadCursor(val uploadId: String? = null, val jobId: String? = null)
+internal data class UploadCursor(
+    val uploadId: String? = null, val jobId: String? = null,
+    /** The name Foundry was given, so a rename made while it was being sent can follow it. */
+    val title: String? = null,
+)
 
 private val cursorJson = Json { ignoreUnknownKeys = true }
 
@@ -72,13 +76,25 @@ class OutboxRepository(
         recordings.setSyncState(recordingId, SyncState.CANCELLED, clock())
     }
 
+    /**
+     * Foundry's copy of [recordingId] is gone for good, so this is an unsent recording again: nothing
+     * points at what was there, and sending it makes a new one.
+     */
+    suspend fun forgetRemote(recordingId: String) {
+        outbox.deleteFor(recordingId)
+        recordings.resetUploaded(recordingId)
+        recordings.clearRemote(recordingId, clock())
+    }
+
     /** What the destination calls this recording, once some of it has been sent there. */
     suspend fun uploadId(recordingId: String): String? =
         outbox.latestFor(recordingId, OperationType.UPLOAD_RECORDING.name)?.let(::uploadIdOf)
 }
 
-private fun uploadIdOf(op: OutboxEntity): String? =
-    op.remoteCursorJson?.let { cursorJson.decodeFromString(UploadCursor.serializer(), it) }?.uploadId
+private fun cursorOf(op: OutboxEntity): UploadCursor =
+    op.remoteCursorJson?.let { cursorJson.decodeFromString(UploadCursor.serializer(), it) } ?: UploadCursor()
+
+private fun uploadIdOf(op: OutboxEntity): String? = cursorOf(op).uploadId
 
 sealed interface EnqueueResult {
     data object Queued : EnqueueResult
@@ -131,11 +147,18 @@ class OutboxProcessor(
                 recordings.markClientSent(rec.id, rec.clientId, null)
             } catch (e: IngestHttpException) {
                 // 401 clears on signing in, 404 is a Foundry that can't file yet, 409 is one still finishing the upload.
-                if (!e.retryable && e.status !in setOf(401, 404, 409)) recordings.markClientSent(rec.id, rec.clientId, "Foundry wouldn't file it there. You may no longer have access to that client.")
+                if (e.status == 404 && isGone(op)) forgetRemote(rec.id)
+                else if (!e.retryable && e.status !in setOf(401, 404, 409)) recordings.markClientSent(rec.id, rec.clientId, "Foundry wouldn't file it there. You may no longer have access to that client.")
             } catch (_: IOException) {
                 return // offline: the rest would fail too
             }
         }
+    }
+
+    /** A 404 can also be a Foundry too old for the call. Every Foundry can answer for the job. */
+    private suspend fun isGone(op: OutboxEntity): Boolean {
+        val job = cursorOf(op).jobId ?: return false
+        return try { api.job(job); false } catch (e: IngestHttpException) { e.status == 404 } catch (_: IOException) { false }
     }
 
     private suspend fun step(initial: OutboxEntity) {
@@ -148,13 +171,14 @@ class OutboxProcessor(
             recordings.setSyncState(recordingId, SyncState.CANCELLED, clock())
             return
         }
-        var cursor = op.remoteCursorJson?.let { cursorJson.decodeFromString(UploadCursor.serializer(), it) } ?: UploadCursor()
+        var cursor = cursorOf(op)
         try {
             if (cursor.jobId == null) {
                 val segments = recordings.segments(recordingId).filter { it.complete && it.bytes > 0 }
                 if (segments.isEmpty()) return fail(op, "Recording has no audio")
 
                 op = save(op.copy(state = SyncState.UPLOADING), recordingId)
+                if (stopped(op, recordingId)) return
                 if (cursor.uploadId == null) {
                     val session = api.createUpload(
                         CreateUploadRequest(
@@ -167,18 +191,26 @@ class OutboxProcessor(
                     )
                     session.receivedSegments.forEach { recordings.markSegmentUploaded(recordingId, it) }
                     recordings.setRemoteId(recordingId, session.recordingId, clock())
-                    cursor = cursor.copy(uploadId = session.uploadId)
+                    cursor = cursor.copy(uploadId = session.uploadId, title = rec.title)
                     op = save(op.copy(remoteCursorJson = encode(cursor)), recordingId)
                 }
                 for (seg in recordings.segments(recordingId).filter { it.complete && it.bytes > 0 && !it.uploaded }) {
                     val file = File(filesRoot, seg.relativePath)
                     if (!file.exists()) return fail(op, "Segment ${seg.segmentIndex} is missing from storage")
+                    if (stopped(op, recordingId)) return
                     api.putSegment(cursor.uploadId!!, seg.segmentIndex, file, seg.sha256!!)
                     recordings.markSegmentUploaded(recordingId, seg.segmentIndex)
                 }
+                if (stopped(op, recordingId)) return
                 val done = api.complete(cursor.uploadId!!)
                 cursor = cursor.copy(jobId = done.jobId)
-                op = save(op.copy(state = SyncState.PROCESSING, remoteCursorJson = encode(cursor), retryCount = 0), recordingId)
+                op = save(op.copy(state = SyncState.PROCESSING, remoteCursorJson = encode(cursor), retryCount = 0), recordingId, evenIfCancelled = true) // it has it now
+            }
+            val name = recordings.get(recordingId)?.title ?: return
+            if (cursor.title != null && name != cursor.title) {
+                sendName(cursor.uploadId!!, name)
+                cursor = cursor.copy(title = name)
+                op = save(op.copy(remoteCursorJson = encode(cursor)), recordingId)
             }
             val sentNow = sendTranscript(recordingId, cursor.uploadId)
             poll(op, recordingId, cursor.jobId!!, sentNow)
@@ -187,6 +219,8 @@ class OutboxProcessor(
                 // Server expired the upload session: start a fresh one; verified segments are re-sent.
                 recordings.resetUploaded(recordingId)
                 retry(op.copy(remoteCursorJson = encode(UploadCursor())), recordingId, "Upload session expired; restarting")
+            } else if (e.status == 404 && cursor.jobId != null) {
+                forgetRemote(recordingId) // deleted in Foundry while it was being worked on
             } else if (e.retryable) {
                 retry(op, recordingId, e.message ?: "Server error")
             } else {
@@ -197,12 +231,30 @@ class OutboxProcessor(
         }
     }
 
+    /** Someone pressed Cancel, kept it on this phone or deleted it since. Asked before every send, not just the first. */
+    private suspend fun stopped(op: OutboxEntity, recordingId: String): Boolean {
+        val rec = recordings.get(recordingId) ?: return true
+        return rec.localOnly || outbox.latestFor(recordingId, op.type.name)?.state == SyncState.CANCELLED
+    }
+
+    private suspend fun forgetRemote(recordingId: String) {
+        OutboxRepository(outbox, recordings, clock).forgetRemote(recordingId)
+        inbox.deleteFor(recordingId)
+        transcripts.markUnsent(recordingId)
+    }
+
+    /** A name Foundry won't take is left as it is there: it isn't worth failing a recording for. */
+    private suspend fun sendName(uploadId: String, name: String) {
+        try { api.rename(uploadId, name) } catch (e: IngestHttpException) { if (e.retryable) throw e }
+    }
+
     /**
      * Hands over the transcript this phone made, once, so the notes don't wait for the server to
      * transcribe. Never fails the upload: if it is refused, the server's own transcript is used.
      */
     private suspend fun sendTranscript(recordingId: String, uploadId: String?): Boolean {
         if (uploadId == null) return false
+        if (recordings.get(recordingId)?.localOnly != false) return false
         val t = transcripts.get(recordingId)?.takeIf { it.state == TranscriptState.READY && !it.sent } ?: return false
         val lines = transcripts.lines(recordingId)
         if (lines.isEmpty()) { transcripts.markSent(t.recordingId); return false }
@@ -228,6 +280,7 @@ class OutboxProcessor(
             }
             JobState.FAILED -> fail(op, "Processing failed: ${status.error ?: "no reason given"}")
             JobState.COMPLETED -> {
+                if (recordings.get(recordingId) == null) return // deleted while we asked
                 val r = status.result
                 r?.meetingId?.let { m -> recordings.get(recordingId)?.remoteId?.let { recordings.setMeeting(it, m) } }
                 val body = buildString {
@@ -244,13 +297,17 @@ class OutboxProcessor(
                         receivedAtEpochMs = clock(), read = false,
                     ),
                 )
+                // Deleting takes the recording first, then this. Gone by now means it may have missed this one.
+                if (recordings.get(recordingId) == null) return inbox.deleteFor(recordingId)
                 outbox.update(op.copy(state = SyncState.COMPLETED, lastError = null))
                 recordings.setSyncState(recordingId, SyncState.COMPLETED, clock())
             }
         }
     }
 
-    private suspend fun save(op: OutboxEntity, recordingId: String): OutboxEntity {
+    /** Keeps how far it got. Never puts back a send that has been cancelled, unless Foundry already has it all. */
+    private suspend fun save(op: OutboxEntity, recordingId: String, evenIfCancelled: Boolean = false): OutboxEntity {
+        if (!evenIfCancelled && stopped(op, recordingId)) return op.copy(state = SyncState.CANCELLED).also { if (recordings.get(recordingId) != null) outbox.update(it) }
         if (recordings.get(recordingId) == null) return op
         outbox.update(op)
         recordings.setSyncState(recordingId, op.state, clock())
@@ -268,6 +325,7 @@ class OutboxProcessor(
     private suspend fun fail(op: OutboxEntity, reason: String) {
         // Deleted while it was being sent: there is nothing left to fail.
         if (op.subjectId?.let { recordings.get(it) } == null) return
+        if (op.state != SyncState.PROCESSING && stopped(op, op.subjectId!!)) return
         outbox.update(op.copy(state = SyncState.FAILED, lastError = reason))
         op.subjectId?.let { recordings.setSyncState(it, SyncState.FAILED, clock()) }
     }

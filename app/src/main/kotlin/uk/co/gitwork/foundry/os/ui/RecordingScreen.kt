@@ -83,6 +83,8 @@ fun RecordingScreen(container: AppContainer, id: String, onSettings: () -> Unit 
     var details by remember { mutableStateOf(false) }
 
     val r = found?.single()
+    // It goes as it's deleted, sometimes before the dialog can say so.
+    LaunchedEffect(found, deleting) { if (found != null && r == null && deleting) { deleting = false; onBack() } }
     if (r == null) {
         SubScreen("Recording", onBack) {
             if (found == null) Skeleton(6) // until the database answers
@@ -206,11 +208,12 @@ private fun FoundryCard(container: AppContainer, r: RecordingEntity, op: OutboxE
     var auto by remember { mutableStateOf(container.speech.autoSend) }
     LaunchedEffect(r.syncState) { waiting = container.syncSettings.current().notReadyReason }
     val kept = r.localOnly && !r.syncState.hasLeft()
+    val partThere = kept && r.remoteId != null
     val unsent = r.syncState == SyncState.LOCAL || r.syncState == SyncState.FAILED || r.syncState == SyncState.CANCELLED
-    WidgetCard(3, "Foundry", trailing = { if (kept) StatusBadge("Phone only", Tone.NEUTRAL) else SyncStateBadge(r.syncState) }, contentPadding = PaddingValues(0.dp)) {
+    WidgetCard(3, "Foundry", trailing = { if (partThere) StatusBadge("Stopped", Tone.WARNING) else if (kept) StatusBadge("Phone only", Tone.NEUTRAL) else SyncStateBadge(r.syncState) }, contentPadding = PaddingValues(0.dp)) {
         Column(Modifier.animateContentSize()) {
             Column(Modifier.padding(FoundrySpacing.md), verticalArrangement = Arrangement.spacedBy(FoundrySpacing.sm)) {
-                Text(if (kept) "Kept on this phone. It is never sent, and its transcript is made here." else statusExplanation(r.syncState), style = FoundryType.bodySm, color = c.text2)
+                Text(if (partThere) "Nothing more will be sent, but Foundry was given some of it before you stopped. To take that back, delete it from Foundry too." else if (kept) "Kept on this phone. It is never sent, and its transcript is made here." else statusExplanation(r.syncState), style = FoundryType.bodySm, color = c.text2)
                 if (r.syncState == SyncState.UPLOADING || r.syncState == SyncState.PROCESSING) FoundryProgress(null)
                 if (!kept && (unsent || r.syncState == SyncState.QUEUED)) waiting?.let { Text(it, style = FoundryType.bodySm, color = c.warning) }
                 op?.lastError?.takeIf { unsent || op.retryCount > 0 }?.let { Text(it, style = FoundryType.bodySm, color = c.dangerText) }

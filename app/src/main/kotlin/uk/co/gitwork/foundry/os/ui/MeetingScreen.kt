@@ -65,7 +65,7 @@ fun MeetingScreen(container: AppContainer, id: String, onOpenRecording: (String)
                 here = container.database.recordings().byRemoteId(up.id)
                 here?.let { container.database.inbox().markReadFor(it.id) }
             }
-        }.onFailure { error = if ((it as? IngestHttpException)?.status == 404) "These notes aren't in Foundry any more." else "Couldn't reach Foundry. Check you're online." }
+        }.onFailure { if ((it as? IngestHttpException)?.status == 404) container.notesMissing(id); error = if ((it as? IngestHttpException)?.status == 404) "These notes aren't in Foundry any more." else "Couldn't reach Foundry. Check you're online." }
     }
     SubScreen("Notes", onBack, actions = {
         if (meeting != null) {
@@ -100,7 +100,7 @@ fun MeetingScreen(container: AppContainer, id: String, onOpenRecording: (String)
             "“${m.title}” goes from Foundry for good: the audio, transcript, summary and action items." +
                 (m.client?.let { " Everyone on ${it.name} loses it too." } ?: "") + if (here != null) " The recording stays on this phone." else "",
             { deleting = false }, { deleting = false; onBack() },
-        ) { remote("delete") { container.osApi.deleteMeeting(id) } }
+        ) { remote("delete") { container.osApi.deleteMeeting(id) }.also { wrong -> if (wrong == null) here?.let { container.goneFromFoundry(it.id) } } }
     }
 }
 

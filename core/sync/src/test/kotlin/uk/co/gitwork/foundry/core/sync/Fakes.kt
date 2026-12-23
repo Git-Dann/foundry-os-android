@@ -26,6 +26,7 @@ class FakeRecordingDao : RecordingDao {
     override suspend fun setRemoteId(id: String, remoteId: String, now: Long) { recs.value[id]?.let { upsert(it.copy(remoteId = remoteId)) } }
     override suspend fun markSegmentUploaded(id: String, index: Int) { segs[id to index]?.let { segs[id to index] = it.copy(uploaded = true) } }
     override suspend fun resetUploaded(id: String) { segs.replaceAll { k, v -> if (k.first == id) v.copy(uploaded = false) else v } }
+    override suspend fun clearRemote(id: String, now: Long) { recs.value[id]?.let { upsert(it.copy(remoteId = null, meetingId = null, syncState = SyncState.LOCAL, clientSent = it.clientId == null)) } }
     override suspend fun deleteSegment(id: String, index: Int) { segs.remove(id to index) }
     override suspend fun delete(id: String) { recs.value = recs.value - id }
     override suspend fun setLocalOnly(id: String, localOnly: Boolean, now: Long) { recs.value[id]?.let { upsert(it.copy(localOnly = localOnly)) } }
@@ -77,6 +78,7 @@ class FakeTranscriptDao : TranscriptDao() {
     override fun observeLines(id: String): Flow<List<TranscriptLineEntity>> = MutableStateFlow(emptyList())
     override suspend fun upsertLines(lines: List<TranscriptLineEntity>) { lines.forEach { text[it.recordingId to it.lineIndex] = it } }
     override suspend fun deleteLines(id: String) { text.keys.removeAll { it.first == id } }
+    override suspend fun markUnsent(id: String) { rows[id]?.let { rows[id] = it.copy(sent = false) } }
     override suspend fun markSent(id: String) { rows[id]?.let { rows[id] = it.copy(sent = true) } }
     override suspend fun search(pattern: String, limit: Int) = emptyList<TranscriptHit>()
 }
@@ -96,6 +98,11 @@ class FakeIngestApi : IngestApi {
     val sessions = mutableMapOf<String, String>() // idempotencyKey -> uploadId
     val received = mutableMapOf<String, MutableSet<Int>>()
     var putCalls = 0
+    var afterPut: suspend () -> Unit = {}
+    var completed = 0
+    var jobFailure: IngestHttpException? = null
+    val renamed = mutableListOf<String>()
+    var duringJob: suspend () -> Unit = {}
     var failPutAtCall: Int? = null
     var httpFailure: IngestHttpException? = null
     var jobPollsBeforeDone = 1
@@ -110,6 +117,7 @@ class FakeIngestApi : IngestApi {
         putCalls++
         if (failPutAtCall == putCalls) throw IOException("connection reset")
         received.getOrPut(uploadId) { mutableSetOf() } += index
+        afterPut()
     }
     val transcripts = mutableListOf<TranscriptDto>()
     var transcriptFailure: Exception? = null
@@ -124,10 +132,13 @@ class FakeIngestApi : IngestApi {
         filed += uploadId to clientId
     }
     val deleted = mutableListOf<String>()
-    override suspend fun rename(uploadId: String, title: String) {}
-    override suspend fun delete(uploadId: String) { deleted += uploadId }
-    override suspend fun complete(uploadId: String) = CompleteResponse("job-$uploadId")
-    override suspend fun job(jobId: String): JobStatus =
-        if (polls++ < jobPollsBeforeDone) JobStatus(jobId, JobState.PROCESSING, retryAfterMs = 1000)
+    override suspend fun rename(uploadId: String, title: String) { renamed += title }
+    override suspend fun delete(uploadId: String): Boolean { deleted += uploadId; return true }
+    override suspend fun complete(uploadId: String) = CompleteResponse("job-$uploadId").also { completed++ }
+    override suspend fun job(jobId: String): JobStatus {
+        jobFailure?.let { throw it }
+        duringJob()
+        return if (polls++ < jobPollsBeforeDone) JobStatus(jobId, JobState.PROCESSING, retryAfterMs = 1000)
         else JobStatus(jobId, JobState.COMPLETED, ProcessingResult("Voice note", "Receipt: 3 segments verified", "Fake", 3, 300, meetingId = "m1"))
+    }
 }

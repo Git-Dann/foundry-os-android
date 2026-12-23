@@ -167,6 +167,18 @@ class RealFoundryTest {
         ui.onNodeWithText("Listen on this phone").performScrollTo().performClick()
         waitFor("Open the notes"); picture("e2e-recording")
 
+        // Deleted on the web: here it's an unsent recording again, and sending it makes a new one there.
+        val again = runBlocking {
+            c.osApi.deleteMeeting(meetingId)
+            assertNull("a new name still sticks here", c.rename(id, "Homepage, again"))
+            dao.get(id)!!.run { assertEquals(SyncState.LOCAL, syncState); assertNull(this.meetingId); assertEquals("Homepage, again", title) }
+            c.outboxRepository.enqueueRecording(id, AppContainer.DEFAULT_DESTINATION_ID)
+            val until = System.currentTimeMillis() + 30_000
+            while (System.currentTimeMillis() < until && (dao.get(id)!!.meetingId == null || !dao.get(id)!!.clientSent)) { c.outboxProcessor.runOnce(); c.outboxProcessor.fileClients(); Thread.sleep(500) }
+            dao.get(id)!!.meetingId!!.also { m -> c.osApi.meeting(m).run { assertEquals("Fabrikam", client?.name); assertEquals("Homepage, again", title); assertTrue(transcriptData!!.last().text.endsWith("by Friday.")) } }
+        }
+        ui.waitForIdle()
+
         // Delete it here and there, after a pause longer than the server keeps a quiet connection open.
         Thread.sleep(7_000)
         ui.onNodeWithContentDescription("Delete").performClick()
@@ -176,8 +188,8 @@ class RealFoundryTest {
         runBlocking {
             assertNull(dao.get(id))
             assertFalse(File(c.captureEngine.recordingsDir, id).exists())
-            assertEquals(404, runCatching { c.osApi.meeting(meetingId) }.exceptionOrNull().let { (it as IngestHttpException).status })
-            assertTrue(c.osApi.meetings().none { it.id == meetingId })
+            assertEquals(404, runCatching { c.osApi.meeting(again) }.exceptionOrNull().let { (it as IngestHttpException).status })
+            assertTrue(c.osApi.meetings().none { it.id == again })
         }
     }
 

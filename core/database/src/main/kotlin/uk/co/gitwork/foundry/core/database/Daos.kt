@@ -46,6 +46,10 @@ interface RecordingDao {
     @Query("UPDATE audio_segments SET uploaded = 1 WHERE recordingId = :id AND segmentIndex = :index")
     suspend fun markSegmentUploaded(id: String, index: Int)
 
+    /** As if it had never been sent. Its client stays, to be told again if it is. */
+    @Query("UPDATE recordings SET remoteId = NULL, meetingId = NULL, syncState = 'LOCAL', clientSent = (clientId IS NULL), updatedAtEpochMs = :now WHERE id = :id")
+    suspend fun clearRemote(id: String, now: Long)
+
     @Query("UPDATE audio_segments SET uploaded = 0 WHERE recordingId = :id")
     suspend fun resetUploaded(id: String)
 
@@ -70,7 +74,7 @@ interface RecordingDao {
     suspend fun setMeeting(remoteId: String, meetingId: String)
 
     /** What Foundry now has for a recording, so a change made on the web shows here. A choice still to be sent wins. */
-    @Query("UPDATE recordings SET meetingId = :meetingId, title = :title, clientId = :clientId, clientName = :clientName, clientError = NULL WHERE remoteId = :remoteId AND clientSent = 1")
+    @Query("UPDATE recordings SET meetingId = :meetingId, title = :title, clientId = :clientId, clientName = :clientName, clientError = NULL WHERE remoteId = :remoteId AND clientSent = 1 AND syncState = 'COMPLETED'")
     suspend fun matchFoundry(remoteId: String, meetingId: String, title: String, clientId: String?, clientName: String?)
 
     @Query("SELECT * FROM recordings WHERE remoteId = :remoteId LIMIT 1")
@@ -164,6 +168,9 @@ abstract class TranscriptDao {
 
     @Query("DELETE FROM transcript_lines WHERE recordingId = :id")
     abstract suspend fun deleteLines(id: String)
+
+    @Query("UPDATE transcripts SET sent = 0 WHERE recordingId = :id")
+    abstract suspend fun markUnsent(id: String)
 
     @Query("UPDATE transcripts SET sent = 1 WHERE recordingId = :id")
     abstract suspend fun markSent(id: String)

@@ -5,8 +5,10 @@ import android.content.Intent
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
@@ -139,7 +141,7 @@ class AppContainer(private val app: Application, private val scope: CoroutineSco
     suspend fun rename(id: String, title: String): String? {
         val name = title.trim().take(200).ifEmpty { return "Give it a name." }
         outboxRepository.uploadId(id)?.takeIf { database.recordings().get(id)?.syncState in IN_FOUNDRY }?.let { upload ->
-            foundry("rename") { ingestApi.rename(upload, name) }?.let { return it }
+            foundry("rename", id) { ingestApi.rename(upload, name) }?.let { return it }
         }
         database.recordings().setTitle(id, name, System.currentTimeMillis())
         return null
@@ -154,20 +156,49 @@ class AppContainer(private val app: Application, private val scope: CoroutineSco
      */
     suspend fun delete(id: String, alsoFoundry: Boolean): String? {
         if ((captureEngine.status.value as? CaptureStatus.Active)?.recordingId == id) return "Stop the recording first."
-        if (alsoFoundry) outboxRepository.uploadId(id)?.let { upload -> foundry("delete") { ingestApi.delete(upload) }?.let { return it } }
-        database.outbox().deleteFor(id)
-        database.inbox().deleteFor(id)
-        database.recordings().delete(id) // takes its segments, bookmarks and transcript with it
-        withContext(Dispatchers.IO) { File(captureEngine.recordingsDir, id).deleteRecursively() }
-        return null
+        if (alsoFoundry) outboxRepository.uploadId(id)?.let { upload ->
+            var found = true
+            foundry("delete", id) { found = ingestApi.delete(upload) }?.let { return it }
+            if (!found) return "Foundry has no copy of this in the account you're signed in to. Switch that off to delete it from this phone."
+        }
+        // In the app's own scope: the screen asking closes as the recording goes, and mustn't take the job with it.
+        return scope.async(Dispatchers.IO) {
+            val folder = File(captureEngine.recordingsDir, id)
+            if (!folder.deleteRecursively() && folder.exists()) return@async "Some of the sound couldn't be deleted. Try again."
+            database.recordings().delete(id) // takes its segments, bookmarks and transcript with it
+            database.inbox().deleteFor(id)
+            database.outbox().deleteFor(id)
+            null
+        }.await()
     }
 
-    private suspend fun foundry(what: String, call: suspend () -> Unit): String? = try {
+    /** Foundry's copy of [id] has been deleted there. The phone's stays, as a recording that was never sent. */
+    suspend fun goneFromFoundry(id: String) {
+        outboxRepository.forgetRemote(id)
+        database.inbox().deleteFor(id)
+        database.transcripts().markUnsent(id)
+    }
+
+    /** Foundry says there are no notes by this id. If they came from here, that recording was deleted there. */
+    suspend fun notesMissing(meetingId: String) {
+        val rec = database.recordings().observeAll().first().find { it.meetingId == meetingId } ?: return
+        if (goneThere(rec.id)) goneFromFoundry(rec.id)
+    }
+
+    /** 404 can also mean an older Foundry, so ask it for something every version knows. */
+    private suspend fun goneThere(id: String): Boolean {
+        val upload = outboxRepository.uploadId(id) ?: return false
+        return (runCatching { ingestApi.job(upload) }.exceptionOrNull() as? IngestHttpException)?.status == 404
+    }
+
+    private suspend fun foundry(what: String, id: String, call: suspend () -> Unit): String? = try {
         call(); null
     } catch (e: IngestHttpException) {
         when (e.status) {
             401 -> "Sign in to Foundry again in Settings, then try once more."
-            404, 405 -> "Your Foundry can't $what recordings from the phone yet. Nothing has changed."
+            404, 405 -> if (goneThere(id)) { goneFromFoundry(id); if (what == "rename") null else "It's no longer in Foundry." }
+                else "Your Foundry can't $what recordings from the phone yet. Nothing has changed."
+            503 -> "Foundry couldn't $what it just now. It's still here and there. Try again."
             else -> "Foundry wouldn't $what it. Nothing has changed."
         }
     } catch (_: java.io.IOException) {

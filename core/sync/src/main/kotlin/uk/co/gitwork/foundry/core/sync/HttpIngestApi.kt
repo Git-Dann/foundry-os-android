@@ -60,7 +60,10 @@ class HttpIngestApi(
     override suspend fun rename(uploadId: String, title: String) =
         call(authed(url("uploads", uploadId)).patch(titleBody(title).toRequestBody(jsonType)).build()) { }
 
-    override suspend fun delete(uploadId: String) = call(authed(url("uploads", uploadId)).delete().build()) { }
+    override suspend fun delete(uploadId: String): Boolean =
+        call(authed(url("uploads", uploadId)).delete().build()) { json.decodeFromString(Deleted.serializer(), it).deleted }
+
+    @kotlinx.serialization.Serializable private data class Deleted(val deleted: Boolean)
 
     private fun url(vararg segments: String): HttpUrl {
         val b = baseUrl().trimEnd('/').toHttpUrl().newBuilder().addPathSegments("api/os/v1")
