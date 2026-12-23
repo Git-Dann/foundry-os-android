@@ -74,7 +74,7 @@ fun WidgetHeader(number: Int, title: String, trailing: (@Composable () -> Unit)?
             text = widgetLabel(number, title),
             style = FoundryType.widgetHeader,
             color = c.text4,
-            modifier = Modifier.semantics { heading() },
+            modifier = Modifier.weight(1f, fill = false).semantics { heading() },
         )
         trailing?.invoke()
     }

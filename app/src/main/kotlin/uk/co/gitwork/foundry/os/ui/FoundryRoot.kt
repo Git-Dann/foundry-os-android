@@ -18,6 +18,9 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -129,7 +132,13 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
                                     }
                                 } else TabIcon(d.icon, selected)
                             },
-                            label = { Text(d.label, style = FoundryType.caption) },
+                            label = {
+                                // Five words share one row, so they grow with the phone's text size only as far as they fit whole.
+                                val size = LocalDensity.current
+                                CompositionLocalProvider(LocalDensity provides Density(size.density, size.fontScale.coerceAtMost(1.3f))) {
+                                    Text(d.label, style = FoundryType.caption, maxLines = 1, softWrap = false)
+                                }
+                            },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = c.brand, selectedTextColor = c.brand,
                                 unselectedIconColor = c.text4, unselectedTextColor = c.text4,

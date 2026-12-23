@@ -233,16 +233,21 @@ class ScreensTest {
     }
 
     /** Someone who needs big text still gets every word and button. */
+    @Composable private fun Big(content: @Composable () -> Unit) {
+        val d = androidx.compose.ui.platform.LocalDensity.current
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, 2f), content = content)
+    }
+
     @Test fun `with text at twice the size`() {
         recordings()
-        val big: @Composable (@Composable () -> Unit) -> Unit = { content ->
-            val d = androidx.compose.ui.platform.LocalDensity.current
-            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, 2f)) { content() }
-        }
-        show("big-text", until = "Speaker 2") { big { RecordingScreen(container, "r1") {} } }
+        show("big-text", until = "Speaker 2") { Big { RecordingScreen(container, "r1") {} } }
         ui.onNodeWithContentDescription("Delete").assertIsDisplayed()
         ui.onNodeWithContentDescription("Back").assertIsDisplayed()
     }
+    @Test fun `big text, the app`() { recordings(); show("big-app", until = "Recent recordings".uppercase()) { Big { FoundryRoot(container, MutableStateFlow(null)) } } }
+    @Test fun `big text, recording`() = show("big-capture") { Big { CaptureScreen(container) {} } }
+    @Test fun `big text, the list`() { recordings(); show("big-list", until = "Website kick-off") { Big { RecordingsScreen(container, {}) {} } } }
+    @Test fun `big text, settings`() = show("big-settings") { Big { SettingsScreen(container) {} } }
 
     /** Puts the recorder in [s] without a microphone. */
     @Suppress("UNCHECKED_CAST")

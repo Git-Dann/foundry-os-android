@@ -193,7 +193,7 @@ fun SearchButton(label: String, onClick: () -> Unit) {
     val shape = RoundedCornerShape(6.dp)
     Box(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).background(c.surface0, shape).border(1.dp, c.border1, shape)
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = FoundrySpacing.sm),
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = FoundrySpacing.sm, vertical = FoundrySpacing.xs),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
