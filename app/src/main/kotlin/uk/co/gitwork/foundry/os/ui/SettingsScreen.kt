@@ -8,6 +8,9 @@ import android.os.StatFs
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -36,12 +39,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.ExistingWorkPolicy
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uk.co.gitwork.foundry.core.sync.Memory
 import uk.co.gitwork.foundry.os.BriefingWorker
-import uk.co.gitwork.foundry.os.DedicatedPhone
 import uk.co.gitwork.foundry.os.FoundryPush
 import uk.co.gitwork.foundry.core.sync.SyncScheduler
 import uk.co.gitwork.foundry.designsystem.FoundryTheme
@@ -57,7 +58,7 @@ import uk.co.gitwork.foundry.designsystem.tokens.FoundryType
 import uk.co.gitwork.foundry.os.AppContainer
 
 @Composable
-fun SettingsScreen(container: AppContainer, signInResult: MutableStateFlow<String?>, onAgents: () -> Unit, onBenchmark: () -> Unit) {
+fun SettingsScreen(container: AppContainer, onAgents: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val c = FoundryTheme.colors
@@ -74,9 +75,7 @@ fun SettingsScreen(container: AppContainer, signInResult: MutableStateFlow<Strin
     var foundry by remember { mutableStateOf(false) }
     var notReady by remember { mutableStateOf<String?>(null) }
     var foundryUrl by remember { mutableStateOf(DEFAULT_FOUNDRY) }
-    val signIn by signInResult.collectAsStateWithLifecycle()
-    val dedicated = remember { DedicatedPhone(context) }
-    var launcher by remember { mutableStateOf(dedicated.launcherMode) }
+    val signIn by container.signInResult.collectAsStateWithLifecycle()
     var briefing by remember { mutableStateOf(BriefingWorker.isOn(context)) }
     var push by remember { mutableStateOf(FoundryPush.isOn(context)) }
     var pushNote by remember { mutableStateOf<String?>(null) }
@@ -96,8 +95,12 @@ fun SettingsScreen(container: AppContainer, signInResult: MutableStateFlow<Strin
     Column(Modifier.verticalScroll(rememberScrollState()).padding(FoundrySpacing.md), verticalArrangement = Arrangement.spacedBy(FoundrySpacing.sm)) {
         PageTitle("Settings")
 
+        Section("Phone")
+        PhoneCard(container)
+        SpeechCard(container)
+
         Section("Account")
-        WidgetCard(1, "Foundry", trailing = { StatusBadge(if (foundry) "Signed in" else "Not signed in", if (foundry) Tone.SUCCESS else Tone.NEUTRAL) }) {
+        WidgetCard(3, "Foundry", trailing = { StatusBadge(if (foundry) "Signed in" else "Not signed in", if (foundry) Tone.SUCCESS else Tone.NEUTRAL) }) {
             Column(verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
                 signIn?.let { Text(it, style = FoundryType.bodySm, color = c.text2) }
                 if (foundry) {
@@ -117,9 +120,8 @@ fun SettingsScreen(container: AppContainer, signInResult: MutableStateFlow<Strin
                     FoundryButton("Sign out", onClick = {
                         scope.launch {
                             FoundryPush.disable(context, container); push = false
-                            withContext(Dispatchers.IO) { container.foundryAuth.signOut() }
-                            container.syncSettings.leaveFoundry(); container.refreshSyncConfigCache()
-                            signInResult.value = "Signed out."
+                            container.signOut()
+                            container.signInResult.value = "Signed out."
                         }
                     })
                 } else {
@@ -128,7 +130,7 @@ fun SettingsScreen(container: AppContainer, signInResult: MutableStateFlow<Strin
                     FoundryButton("Sign in with Foundry", variant = ButtonVariant.PRIMARY, enabled = foundryUrl.startsWith("https://"), onClick = {
                         val url = container.foundryAuth.beginSignIn(foundryUrl.trim())
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                            .onFailure { signInResult.value = "No browser available to sign in." }
+                            .onFailure { container.signInResult.value = "No browser available to sign in." }
                     })
                 }
             }
@@ -136,7 +138,7 @@ fun SettingsScreen(container: AppContainer, signInResult: MutableStateFlow<Strin
 
         Section("Sync")
 
-        if (!foundry) WidgetCard(2, "Developer server", trailing = {
+        if (!foundry) WidgetCard(4, "Developer server", trailing = {
             StatusBadge(if (endpoint.isNotBlank() && hasToken) "Configured" else "Not set", if (endpoint.isNotBlank() && hasToken) Tone.SUCCESS else Tone.WARNING)
         }) {
             Column(verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
@@ -172,7 +174,7 @@ fun SettingsScreen(container: AppContainer, signInResult: MutableStateFlow<Strin
             Text(saved ?: notReady ?: "", style = FoundryType.bodySm, color = c.text3, modifier = Modifier.weight(1f))
         }
 
-        WidgetCard(3, "Outbox") {
+        WidgetCard(5, "Outbox") {
             Column(verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xxs)) {
                 if (ops.isEmpty()) Text("Empty.", style = FoundryType.bodySm, color = c.text3)
                 ops.take(20).forEach { op ->
@@ -189,10 +191,10 @@ fun SettingsScreen(container: AppContainer, signInResult: MutableStateFlow<Strin
 
         if (foundry) {
             Section("Assistant")
-            WidgetCard(4, "Morning briefing") {
+            WidgetCard(6, "Morning briefing") {
                 Toggle("A daily summary at 7:30 of what's due and what changed", briefing) { briefing = it; BriefingWorker.set(context, it) }
             }
-            WidgetCard(5, "What Foundry remembers about you") {
+            WidgetCard(7, "What Foundry remembers about you") {
                 Column(verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
                     if (memories.isEmpty()) Text("Nothing yet. Say “remember …” to the assistant, or add one here.", style = FoundryType.bodySm, color = c.text3)
                     memories.forEach { m ->
@@ -210,7 +212,7 @@ fun SettingsScreen(container: AppContainer, signInResult: MutableStateFlow<Strin
                 }
             }
             Section("Remote agents")
-            WidgetCard(6, "Your machines") {
+            WidgetCard(8, "Your machines") {
                 Column(verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
                     Text("Ask your own computers to do named jobs. Nothing runs until you approve the exact command.", style = FoundryType.bodySm, color = c.text3)
                     FoundryButton("Open agents", onClick = onAgents)
@@ -218,23 +220,8 @@ fun SettingsScreen(container: AppContainer, signInResult: MutableStateFlow<Strin
             }
         }
 
-        Section("Dedicated phone")
-        WidgetCard(7, "Foundry as the home screen") {
-            Column(verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
-                Toggle("Offer Foundry as a launcher. Pick it when Android asks.", launcher) { dedicated.setLauncherMode(it); launcher = it }
-                val activity = context as? android.app.Activity
-                if (dedicated.isDeviceOwner && activity != null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
-                        FoundryButton("Lock to Foundry", onClick = { dedicated.startKiosk(activity) })
-                        FoundryButton("Unlock", variant = ButtonVariant.TERTIARY, onClick = { dedicated.stopKiosk(activity) })
-                    }
-                } else Text("Kiosk lock needs Foundry set as device owner over adb on a freshly reset phone. See docs/guides/dedicated-phone.md.",
-                    style = FoundryType.caption, color = c.text4)
-            }
-        }
-
         Section("Device")
-        if (profile != null) WidgetCard(8, "Device capabilities") {
+        if (profile != null) WidgetCard(9, "Device capabilities") {
             Column(verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xxs)) {
                 Text("${profile.manufacturer} ${profile.model} · ${profile.platformVersion}", style = FoundryType.bodyMdMedium, color = c.text1)
                 Text("Class ${profile.deviceClass} · ${profile.abis.joinToString()} · RAM ${formatBytes(profile.totalRamBytes)}", style = FoundryType.dataLabel, color = c.text4)
@@ -245,9 +232,6 @@ fun SettingsScreen(container: AppContainer, signInResult: MutableStateFlow<Strin
                 Text("Free storage ${formatBytes(freeBytes)}", style = FoundryType.dataLabel, color = c.text4)
                 Text(profile.capabilities.sortedBy { it.name }.joinToString(" · ") { it.name.lowercase().replace('_', ' ') },
                     style = FoundryType.caption, color = c.text3)
-                Text("On-phone transcription is measured, not assumed. Copy a model onto the phone, then run the test.",
-                    style = FoundryType.caption, color = c.text4, modifier = Modifier.padding(top = 4.dp))
-                FoundryButton("Test on-phone transcription", onClick = onBenchmark)
             }
         }
     }
@@ -262,12 +246,14 @@ private fun Section(title: String) {
 }
 
 @Composable
-private fun Toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+internal fun Toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
     val c = FoundryTheme.colors
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FoundrySpacing.sm),
+    ) {
         Text(label, style = FoundryType.bodyMd, color = c.text1, modifier = Modifier.weight(1f))
-        Switch(on, onChange, modifier = Modifier.semantics { stateDescription = if (on) "On" else "Off" },
-            colors = SwitchDefaults.colors(checkedTrackColor = c.brand))
+        Switch(on, null, colors = SwitchDefaults.colors(checkedTrackColor = c.brand))
     }
 }
 

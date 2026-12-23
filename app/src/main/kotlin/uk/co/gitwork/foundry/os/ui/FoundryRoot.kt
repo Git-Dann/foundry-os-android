@@ -1,5 +1,7 @@
 package uk.co.gitwork.foundry.os.ui
 
+import android.app.role.RoleManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,11 +47,12 @@ enum class Destination(val route: String, val label: String, val mark: String) {
 }
 
 @Composable
-fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String?>, signInResult: MutableStateFlow<String?>) {
+fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String?>) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val unread by container.database.inbox().observeUnread().collectAsStateWithLifecycle(0)
     val request by launchRequests.collectAsStateWithLifecycle()
+    val isHome = rememberRole(RoleManager.ROLE_HOME)
     val c = FoundryTheme.colors
 
     fun go(route: String) = nav.navigate(route) {
@@ -60,7 +63,7 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
 
     LaunchedEffect(request) {
         when (request) {
-            MainActivity.ACTION_START_CAPTURE -> go("${Destination.CAPTURE.route}?autostart=true")
+            MainActivity.ACTION_HOME -> nav.popBackStack(Destination.HOME.route, inclusive = false)
             MainActivity.ACTION_OPEN_CAPTURE -> go(Destination.CAPTURE.route)
             MainActivity.ACTION_OPEN_SETTINGS -> go(Destination.SETTINGS.route)
             MainActivity.ACTION_OPEN_ASSISTANT -> go(Destination.ASSISTANT.route)
@@ -107,21 +110,28 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
         Box(Modifier.fillMaxSize().background(c.canvas).padding(padding)) {
             NavHost(nav, startDestination = Destination.HOME.route) {
                 composable(Destination.HOME.route) {
-                    HomeScreen(container, onCapture = { go(Destination.CAPTURE.route) },
-                        onOpenRecording = { nav.navigate("recording/$it") },
-                        onInbox = { go(Destination.INBOX.route) }, onSettings = { go(Destination.SETTINGS.route) })
+                    BackHandler(enabled = isHome) { } // the home screen is the bottom: there is nothing behind it
+                    HomeScreen(container, launcher = isHome, HomeActions(
+                        openCapture = { go(Destination.CAPTURE.route) },
+                        record = { container.captureRequest.value = it; go(Destination.CAPTURE.route) },
+                        talk = { go(Destination.ASSISTANT.route); if (container.voiceInput.ready) container.conversation.listen() },
+                        search = { nav.navigate("search") { launchSingleTop = true } },
+                        openRecording = { nav.navigate("recording/$it") }, openMeeting = { nav.navigate("meeting/$it") },
+                        inbox = { go(Destination.INBOX.route) }, agents = { nav.navigate("agents") }, settings = { go(Destination.SETTINGS.route) },
+                    ))
                 }
-                composable("${Destination.CAPTURE.route}?autostart={autostart}") { entry ->
-                    val auto = entry.arguments?.getString("autostart") == "true"
-                    CaptureScreen(container, autoStart = auto, onOpenRecording = { nav.navigate("recording/$it") })
+                composable("search") {
+                    SearchScreen(container, onOpenRecording = { nav.navigate("recording/$it") }, onAsk = { go(Destination.ASSISTANT.route) }, onBack = { nav.popBackStack() })
+                }
+                composable(Destination.CAPTURE.route) {
+                    CaptureScreen(container, onOpenRecording = { nav.navigate("recording/$it") })
                 }
                 composable(Destination.INBOX.route) {
                     InboxScreen(container, onOpenRecording = { nav.navigate("recording/$it") }, onOpenMeeting = { nav.navigate("meeting/$it") })
                 }
-                composable(Destination.ASSISTANT.route) { AssistantScreen(container, onRecord = { go("${Destination.CAPTURE.route}?autostart=true") }) }
-                composable(Destination.SETTINGS.route) { SettingsScreen(container, signInResult, onAgents = { nav.navigate("agents") }, onBenchmark = { nav.navigate("bench") }) }
+                composable(Destination.ASSISTANT.route) { AssistantScreen(container, onSettings = { go(Destination.SETTINGS.route) }) }
+                composable(Destination.SETTINGS.route) { SettingsScreen(container, onAgents = { nav.navigate("agents") }) }
                 composable("agents") { AgentsScreen(container) }
-                composable("bench") { BenchmarkScreen(container, onBack = { nav.popBackStack() }) }
                 composable("meeting/{id}") { entry ->
                     MeetingScreen(container, entry.arguments?.getString("id").orEmpty(), onBack = { nav.popBackStack() })
                 }

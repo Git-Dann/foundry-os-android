@@ -1,5 +1,6 @@
 package uk.co.gitwork.foundry.os.ui
 
+import uk.co.gitwork.foundry.os.speech.SpeechPack
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -67,15 +68,18 @@ import uk.co.gitwork.foundry.designsystem.tokens.FoundrySpacing
 import uk.co.gitwork.foundry.designsystem.tokens.FoundryType
 import uk.co.gitwork.foundry.os.AppContainer
 
-class CaptureViewModel(private val engine: CaptureEngine) : ViewModel() {
+class CaptureViewModel(private val engine: CaptureEngine, localOnlyByDefault: Boolean) : ViewModel() {
     val status: StateFlow<CaptureStatus> = engine.status
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
     val mode = MutableStateFlow(CaptureMode.VOICE_NOTE)
+    val localOnly = MutableStateFlow(localOnlyByDefault)
+    /** A name for the next recording, when it was started from a meeting. */
+    var title: String? = null
 
     fun start(onStarted: () -> Unit) = viewModelScope.launch {
-        _message.value = when (val r = engine.start(mode.value)) {
-            is StartResult.Started -> { onStarted(); null }
+        _message.value = when (val r = engine.start(mode.value, title = title, localOnly = localOnly.value)) {
+            is StartResult.Started -> { title = null; onStarted(); null }
             StartResult.AlreadyRecording -> null
             StartResult.NoPermission -> "Microphone permission is needed to record."
             is StartResult.InsufficientStorage -> "Not enough free storage to start (${r.freeBytes / 1_048_576} MB free, 200 MB needed)."
@@ -91,11 +95,13 @@ class CaptureViewModel(private val engine: CaptureEngine) : ViewModel() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CaptureScreen(container: AppContainer, autoStart: Boolean, onOpenRecording: (String) -> Unit) {
-    val vm: CaptureViewModel = viewModel { CaptureViewModel(container.captureEngine) }
+fun CaptureScreen(container: AppContainer, onOpenRecording: (String) -> Unit) {
+    val vm: CaptureViewModel = viewModel { CaptureViewModel(container.captureEngine, container.speech.localOnly) }
     val status by vm.status.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     val mode by vm.mode.collectAsStateWithLifecycle()
+    val localOnly by vm.localOnly.collectAsStateWithLifecycle()
+    val request by container.captureRequest.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val c = FoundryTheme.colors
     var permissionDenied by remember { mutableStateOf(false) }
@@ -115,16 +121,23 @@ fun CaptureScreen(container: AppContainer, autoStart: Boolean, onOpenRecording: 
         if (needed.isEmpty()) startRecording() else permissions.launch(needed.toTypedArray())
     }
     // Recording other people: confirm everyone knows before the mic opens.
-    val requestAndStart = { if (mode == CaptureMode.MEETING || mode == CaptureMode.INTERVIEW) askConsent = true else requestPermsAndStart() }
+    val requestAndStart = { val mode = vm.mode.value; if (mode == CaptureMode.MEETING || mode == CaptureMode.INTERVIEW) askConsent = true else requestPermsAndStart() }
     if (askConsent) AlertDialog(
-        onDismissRequest = { askConsent = false },
+        onDismissRequest = { askConsent = false; vm.title = null },
         title = { Text("Everyone OK with recording?", style = FoundryType.heading5) },
         text = { Text("Tell the people you're with that this is being recorded and will be transcribed. Only start if they agree.", style = FoundryType.bodySm) },
         confirmButton = { FoundryButton("They've agreed", variant = ButtonVariant.PRIMARY, onClick = { askConsent = false; requestPermsAndStart() }) },
-        dismissButton = { FoundryButton("Cancel", variant = ButtonVariant.TERTIARY, onClick = { askConsent = false }) },
+        dismissButton = { FoundryButton("Cancel", variant = ButtonVariant.TERTIARY, onClick = { askConsent = false; vm.title = null }) },
     )
 
-    LaunchedEffect(autoStart) { if (autoStart && status !is CaptureStatus.Active) requestAndStart() }
+    // Taken once: coming back to this screen later must never start another recording.
+    LaunchedEffect(request) {
+        val r = request ?: return@LaunchedEffect
+        container.captureRequest.value = null
+        if (container.captureEngine.status.value is CaptureStatus.Active) return@LaunchedEffect
+        vm.mode.value = r.mode; vm.title = r.title
+        requestAndStart()
+    }
 
     val active = status as? CaptureStatus.Active
     Column(
@@ -134,8 +147,11 @@ fun CaptureScreen(container: AppContainer, autoStart: Boolean, onOpenRecording: 
         PageTitle("Capture", subtitle = "Recorded on this device. Works offline.")
 
         WidgetCard(1, "Mode", trailing = { if (active != null) StatusBadge("Locked while recording", Tone.NEUTRAL) }) {
+            Column {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(FoundrySpacing.xs), verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
                 CaptureMode.entries.forEach { m -> ModeChip(m.label, m == mode, enabled = active == null) { vm.mode.value = m } }
+            }
+            if (active == null) Column(Modifier.padding(top = FoundrySpacing.sm)) { Toggle("Keep this one on the phone only", localOnly) { vm.localOnly.value = it } }
             }
         }
 
@@ -182,7 +198,7 @@ fun CaptureScreen(container: AppContainer, autoStart: Boolean, onOpenRecording: 
                         },
                         style = FoundryType.bodyMd, color = c.text1,
                     )
-                    Text("Open to review, play back or queue for sync.", style = FoundryType.bodySm, color = c.text3)
+                    Text(if (container.speech.autoTranscribe && container.packs.has(SpeechPack.TRANSCRIPTION)) "Transcribing now. Open to follow along." else "Open to review, play back or queue for sync.", style = FoundryType.bodySm, color = c.text3)
                 }
             }
         }

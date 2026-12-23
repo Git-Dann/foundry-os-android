@@ -17,7 +17,19 @@ interface IngestApi {
     suspend fun putSegment(uploadId: String, index: Int, file: File, sha256: String)
     suspend fun complete(uploadId: String): CompleteResponse
     suspend fun job(jobId: String): JobStatus
+    /** The transcript this phone made, so the destination needn't. 409 when it already has one. */
+    suspend fun submitTranscript(uploadId: String, transcript: TranscriptDto)
 }
+
+/** Times in seconds, as the ingest contract has them. */
+@Serializable
+data class TranscriptDto(val language: String, val segments: List<TextSpanDto>, val turns: List<SpeakerSpanDto>)
+
+@Serializable
+data class TextSpanDto(val start: Double, val end: Double, val text: String)
+
+@Serializable
+data class SpeakerSpanDto(val start: Double, val end: Double, val speaker: String)
 
 @Serializable
 data class CreateUploadRequest(

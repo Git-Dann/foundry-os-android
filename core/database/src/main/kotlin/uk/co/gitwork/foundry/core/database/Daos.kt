@@ -52,6 +52,9 @@ interface RecordingDao {
     @Query("DELETE FROM audio_segments WHERE recordingId = :id AND segmentIndex = :index")
     suspend fun deleteSegment(id: String, index: Int)
 
+    @Query("UPDATE recordings SET localOnly = :localOnly, updatedAtEpochMs = :now WHERE id = :id")
+    suspend fun setLocalOnly(id: String, localOnly: Boolean, now: Long)
+
     @Query("DELETE FROM recordings WHERE id = :id")
     suspend fun delete(id: String)
 }
@@ -75,6 +78,10 @@ interface OutboxDao {
     @Query("SELECT * FROM outbox WHERE subjectId = :subjectId AND type = :type ORDER BY createdAtEpochMs DESC LIMIT 1")
     suspend fun latestFor(subjectId: String, type: String): OutboxEntity?
 
+    /** Something changed (a transcript is ready): try this one again straight away. */
+    @Query("UPDATE outbox SET nextAttemptAtEpochMs = :now WHERE subjectId = :subjectId AND state IN ('QUEUED','UPLOADING','PROCESSING')")
+    suspend fun makeDue(subjectId: String, now: Long)
+
     @Query("SELECT COUNT(*) FROM outbox WHERE state IN ('QUEUED','UPLOADING','PROCESSING')")
     fun observePendingCount(): Flow<Int>
 }
@@ -92,4 +99,54 @@ interface InboxDao {
 
     @Query("UPDATE inbox SET read = 1 WHERE id = :id")
     suspend fun markRead(id: String)
+}
+
+/** A place in a recording whose words matched a search. */
+data class TranscriptHit(val recordingId: String, val title: String, val startedAtEpochMs: Long, val startMs: Long, val text: String)
+
+@Dao
+abstract class TranscriptDao {
+    @Upsert abstract suspend fun upsert(t: TranscriptEntity)
+
+    @Query("SELECT * FROM transcripts WHERE recordingId = :id")
+    abstract suspend fun get(id: String): TranscriptEntity?
+
+    @Query("SELECT * FROM transcripts WHERE recordingId = :id")
+    abstract fun observe(id: String): Flow<TranscriptEntity?>
+
+    @Query("SELECT * FROM transcripts")
+    abstract fun observeAll(): Flow<List<TranscriptEntity>>
+
+    /** RUNNING is included: only one worker runs, so a RUNNING row it finds was left by one that died. */
+    @Query("SELECT * FROM transcripts WHERE state IN ('QUEUED','RUNNING') ORDER BY updatedAtEpochMs LIMIT 1")
+    abstract suspend fun next(): TranscriptEntity?
+
+    @Query("SELECT * FROM transcript_lines WHERE recordingId = :id ORDER BY lineIndex")
+    abstract suspend fun lines(id: String): List<TranscriptLineEntity>
+
+    @Query("SELECT * FROM transcript_lines WHERE recordingId = :id ORDER BY lineIndex")
+    abstract fun observeLines(id: String): Flow<List<TranscriptLineEntity>>
+
+    @Upsert abstract suspend fun upsertLines(lines: List<TranscriptLineEntity>)
+
+    @Query("DELETE FROM transcript_lines WHERE recordingId = :id")
+    abstract suspend fun deleteLines(id: String)
+
+    @Query("UPDATE transcripts SET sent = 1 WHERE recordingId = :id")
+    abstract suspend fun markSent(id: String)
+
+    /** Text and progress together, so a killed worker never repeats or skips a line. */
+    @Transaction
+    open suspend fun save(t: TranscriptEntity, lines: List<TranscriptLineEntity>) {
+        upsertLines(lines)
+        upsert(t)
+    }
+
+    /** [pattern] is a LIKE pattern with \ as its escape. */
+    @Query(
+        "SELECT r.id AS recordingId, r.title AS title, r.startedAtEpochMs AS startedAtEpochMs, l.startMs AS startMs, l.text AS text " +
+            "FROM transcript_lines l JOIN recordings r ON r.id = l.recordingId " +
+            "WHERE l.text LIKE :pattern ESCAPE '\\' ORDER BY r.startedAtEpochMs DESC, l.lineIndex LIMIT :limit",
+    )
+    abstract suspend fun search(pattern: String, limit: Int = 30): List<TranscriptHit>
 }

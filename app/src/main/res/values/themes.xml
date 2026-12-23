@@ -3,5 +3,11 @@
     <style name="Theme.Foundry" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/foundry_canvas</item>
     </style>
+    <!-- The assistant panel sits over the app you were in. -->
+    <style name="Theme.Foundry.Assist">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.InputMethod</item>
+    </style>
     <color name="foundry_canvas">#FAFAF9</color>
 </resources>

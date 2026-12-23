@@ -28,6 +28,7 @@ class FakeRecordingDao : RecordingDao {
     override suspend fun resetUploaded(id: String) { segs.replaceAll { k, v -> if (k.first == id) v.copy(uploaded = false) else v } }
     override suspend fun deleteSegment(id: String, index: Int) { segs.remove(id to index) }
     override suspend fun delete(id: String) { recs.value = recs.value - id }
+    override suspend fun setLocalOnly(id: String, localOnly: Boolean, now: Long) { recs.value[id]?.let { upsert(it.copy(localOnly = localOnly)) } }
 }
 
 class FakeOutboxDao(private val now: () -> Long) : OutboxDao {
@@ -47,6 +48,25 @@ class FakeOutboxDao(private val now: () -> Long) : OutboxDao {
     override suspend fun latestFor(subjectId: String, type: String) =
         ops.values.lastOrNull { it.subjectId == subjectId && it.type.name == type }
     override fun observePendingCount(): Flow<Int> = MutableStateFlow(0)
+    override suspend fun makeDue(subjectId: String, now: Long) {
+        ops.replaceAll { _, o -> if (o.subjectId == subjectId && !o.state.isTerminal) o.copy(nextAttemptAtEpochMs = now) else o }
+    }
+}
+
+class FakeTranscriptDao : TranscriptDao() {
+    val rows = linkedMapOf<String, TranscriptEntity>()
+    val text = mutableMapOf<Pair<String, Int>, TranscriptLineEntity>()
+    override suspend fun upsert(t: TranscriptEntity) { rows[t.recordingId] = t }
+    override suspend fun get(id: String) = rows[id]
+    override fun observe(id: String): Flow<TranscriptEntity?> = MutableStateFlow(rows[id])
+    override fun observeAll(): Flow<List<TranscriptEntity>> = MutableStateFlow(rows.values.toList())
+    override suspend fun next() = rows.values.firstOrNull { it.state == TranscriptState.QUEUED || it.state == TranscriptState.RUNNING }
+    override suspend fun lines(id: String) = text.values.filter { it.recordingId == id }.sortedBy { it.lineIndex }
+    override fun observeLines(id: String): Flow<List<TranscriptLineEntity>> = MutableStateFlow(emptyList())
+    override suspend fun upsertLines(lines: List<TranscriptLineEntity>) { lines.forEach { text[it.recordingId to it.lineIndex] = it } }
+    override suspend fun deleteLines(id: String) { text.keys.removeAll { it.first == id } }
+    override suspend fun markSent(id: String) { rows[id]?.let { rows[id] = it.copy(sent = true) } }
+    override suspend fun search(pattern: String, limit: Int) = emptyList<TranscriptHit>()
 }
 
 class FakeInboxDao : InboxDao {
@@ -76,6 +96,12 @@ class FakeIngestApi : IngestApi {
         putCalls++
         if (failPutAtCall == putCalls) throw IOException("connection reset")
         received.getOrPut(uploadId) { mutableSetOf() } += index
+    }
+    val transcripts = mutableListOf<TranscriptDto>()
+    var transcriptFailure: Exception? = null
+    override suspend fun submitTranscript(uploadId: String, transcript: TranscriptDto) {
+        transcriptFailure?.let { throw it }
+        transcripts += transcript
     }
     override suspend fun complete(uploadId: String) = CompleteResponse("job-$uploadId")
     override suspend fun job(jobId: String): JobStatus =

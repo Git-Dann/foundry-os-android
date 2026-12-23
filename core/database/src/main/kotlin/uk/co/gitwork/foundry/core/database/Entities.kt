@@ -1,5 +1,6 @@
 package uk.co.gitwork.foundry.core.database
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -34,6 +35,8 @@ data class RecordingEntity(
     /** Id assigned by the processing destination after upload. */
     val remoteId: String?,
     val updatedAtEpochMs: Long,
+    /** Never leaves the phone. Enforced by the outbox, both when queuing and when sending. */
+    @ColumnInfo(defaultValue = "0") val localOnly: Boolean = false,
 )
 
 @Entity(
@@ -100,4 +103,41 @@ data class InboxEntity(
     val destinationName: String,
     val receivedAtEpochMs: Long,
     val read: Boolean,
+)
+
+enum class TranscriptState { QUEUED, RUNNING, READY, FAILED }
+
+/** The transcript this phone made itself, and how far it has got. Its text is in [TranscriptLineEntity]. */
+@Entity(
+    tableName = "transcripts",
+    foreignKeys = [ForeignKey(RecordingEntity::class, ["id"], ["recordingId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("state")],
+)
+data class TranscriptEntity(
+    @PrimaryKey val recordingId: String,
+    val state: TranscriptState,
+    /** Audio transcribed so far. A restart carries on from here. */
+    val progressMs: Long,
+    /** Time spent working, for the "took" line. */
+    val workMs: Long,
+    val attempts: Int,
+    val error: String?,
+    /** Foundry has it (or no longer needs it). */
+    val sent: Boolean,
+    val updatedAtEpochMs: Long,
+)
+
+@Entity(
+    tableName = "transcript_lines",
+    primaryKeys = ["recordingId", "lineIndex"],
+    foreignKeys = [ForeignKey(RecordingEntity::class, ["id"], ["recordingId"], onDelete = ForeignKey.CASCADE)],
+)
+data class TranscriptLineEntity(
+    val recordingId: String,
+    val lineIndex: Int,
+    val startMs: Long,
+    val endMs: Long,
+    /** 1-based, or null when speakers weren't worked out. */
+    val speaker: Int?,
+    val text: String,
 )

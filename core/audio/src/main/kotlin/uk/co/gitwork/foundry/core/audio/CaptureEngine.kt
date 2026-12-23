@@ -99,7 +99,7 @@ class CaptureEngine(
     fun freeBytes(): Long = StatFs(context.filesDir.path).availableBytes
 
     @SuppressLint("MissingPermission") // checked explicitly below
-    suspend fun start(mode: CaptureMode, workspaceId: String? = null, projectId: String? = null): StartResult {
+    suspend fun start(mode: CaptureMode, workspaceId: String? = null, projectId: String? = null, title: String? = null, localOnly: Boolean = false): StartResult {
         if (_status.value is CaptureStatus.Active) return StartResult.AlreadyRecording
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             return StartResult.NoPermission
@@ -123,14 +123,14 @@ class CaptureEngine(
 
         val id = FoundryIds.newId()
         val now = clock()
-        val title = "${mode.label} · ${TITLE_FMT.format(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()))}"
+        val name = title?.trim()?.take(120)?.ifEmpty { null } ?: "${mode.label} · ${TITLE_FMT.format(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()))}"
         dao.upsert(
             RecordingEntity(
-                id = id, title = title, mode = mode, workspaceId = workspaceId, projectId = projectId,
+                id = id, title = name, mode = mode, workspaceId = workspaceId, projectId = projectId,
                 startedAtEpochMs = now, durationMs = 0, captureState = CaptureState.RECORDING,
                 syncState = SyncState.LOCAL, container = format.container, codec = format.codec,
                 sampleRateHz = format.sampleRateHz, channels = format.channels, bitsPerSample = format.bitsPerSample,
-                remoteId = null, updatedAtEpochMs = now,
+                remoteId = null, updatedAtEpochMs = now, localOnly = localOnly,
             ),
         )
 
@@ -146,8 +146,8 @@ class CaptureEngine(
             dao.upsert(dao.get(id)!!.copy(captureState = CaptureState.SAVED, updatedAtEpochMs = clock()))
             return StartResult.MicrophoneUnavailable(e.message ?: "startRecording failed")
         }
-        _status.value = CaptureStatus.Active(id, title, false, 0, -90f, false)
-        loop = scope.launch { readLoop(id, title, ar, bufferBytes) }
+        _status.value = CaptureStatus.Active(id, name, false, 0, -90f, false)
+        loop = scope.launch { readLoop(id, name, ar, bufferBytes) }
         return StartResult.Started(id)
     }
 

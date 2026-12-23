@@ -65,6 +65,15 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        // RealSpeechTest runs the real models when these are set (docs/guides/on-phone-speech.md).
+        unitTests.all { t ->
+            System.getenv("FOUNDRY_SHERPA_JNI")?.let { t.systemProperty("java.library.path", it) }
+            t.testLogging.showStandardStreams = System.getenv("FOUNDRY_SPEECH_MODELS") != null
+            t.maxHeapSize = "2g"
+        }
+    }
 }
 
 // sherpa-onnx (on-phone transcription benchmark) is published only as a GitHub release AAR. It is
@@ -102,7 +111,16 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.work.runtime)
     implementation(libs.unifiedpush.connector)
+    implementation(libs.okhttp)
     testImplementation(libs.junit)
+    testImplementation(libs.work.testing)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.okhttp.mockwebserver)
     implementation(libs.kotlinx.coroutines.android)
     debugImplementation(libs.compose.ui.tooling)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
 }
