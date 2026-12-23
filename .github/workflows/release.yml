@@ -1,8 +1,8 @@
 name: Release
 
 # Builds a signed release APK and publishes it as a GitHub release on every merge to main, so
-# Obtainium on the phone picks it up (docs/guides/automatic-updates.md). Also runs by hand or on a
-# v* tag. Until the signing secrets exist it skips quietly instead of failing.
+# Obtainium on the phone picks it up (docs/guides/automatic-updates.md). Also runs by hand (publishes
+# when run on main) or on a v* tag. Until the signing secrets exist it skips quietly instead of failing.
 # Needs four repository secrets (docs/guides/release-signing.md):
 #   FOUNDRY_KEYSTORE_B64, FOUNDRY_KEYSTORE_PASSWORD, FOUNDRY_KEY_ALIAS, FOUNDRY_KEY_PASSWORD
 on:
@@ -75,7 +75,9 @@ jobs:
             signature.txt
           retention-days: 30
       - name: Publish the GitHub release (Obtainium installs from here)
-        if: github.event_name != 'workflow_dispatch'
+        # A manual run on main publishes too (the first release, right after the secrets are
+        # set); a manual run on any other branch is a test build only.
+        if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
