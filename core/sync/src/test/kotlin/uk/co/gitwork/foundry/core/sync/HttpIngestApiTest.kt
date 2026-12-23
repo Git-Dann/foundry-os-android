@@ -65,4 +65,15 @@ class HttpIngestApiTest {
         assertEquals("PATCH /api/os/v1/uploads/u1 {\"title\":\"Kick-\\\"off\\\"\"}", next())
         assertEquals("DELETE /api/os/v1/uploads/u1", next())
     }
+
+    @Test fun `names go only when there are some`() = runTest {
+        repeat(3) { server.enqueue(MockResponse.Builder().code(200).body("{}").build()) }
+        api.submitTranscript("u1", TranscriptDto("en", emptyList(), emptyList()))
+        api.submitTranscript("u1", TranscriptDto("en", emptyList(), emptyList(), mapOf("SPEAKER_00" to "Sam")))
+        api.nameSpeakers("u1", mapOf("SPEAKER_00" to "", "SPEAKER_01" to "Alex"))
+        fun next() = server.takeRequest().body!!.utf8()
+        assertEquals("""{"language":"en","segments":[],"turns":[]}""", next())
+        assertEquals("""{"language":"en","segments":[],"turns":[],"names":{"SPEAKER_00":"Sam"}}""", next())
+        assertEquals("""{"speakers":{"SPEAKER_00":"","SPEAKER_01":"Alex"}}""", next())
+    }
 }

@@ -197,7 +197,10 @@ private fun TranscriptCard(
                     SelectionContainer { Text(run.joinToString(" ") { it.text }, style = FoundryType.bodyMd, color = if (here) c.brand else c.text1) }
                 }
             }
-            if (ready && lines.any { it.speaker != null }) FoundryButton("Name the speakers", onName, icon = FoundryIcons.Pencil)
+            if (ready && lines.any { it.speaker != null }) {
+                FoundryButton("Name the speakers", onName, icon = FoundryIcons.Pencil)
+                if (t!!.sent && !t.taken) Text("Names you give here stay on this phone. To name them in Foundry, open the notes.", style = FoundryType.caption, color = c.text4)
+            }
             if (ready) {
                 Text("Written out on this phone in ${RecordingService.formatElapsed(t!!.workMs)}. Check names and numbers before you rely on them.", style = FoundryType.caption, color = c.text4)
                 if (canMake) FoundryButton("Write it out again", onAgain, variant = ButtonVariant.TERTIARY, icon = FoundryIcons.Retry)
