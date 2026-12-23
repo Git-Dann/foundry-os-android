@@ -29,6 +29,16 @@ class FakeRecordingDao : RecordingDao {
     override suspend fun deleteSegment(id: String, index: Int) { segs.remove(id to index) }
     override suspend fun delete(id: String) { recs.value = recs.value - id }
     override suspend fun setLocalOnly(id: String, localOnly: Boolean, now: Long) { recs.value[id]?.let { upsert(it.copy(localOnly = localOnly)) } }
+    override suspend fun setClient(id: String, clientId: String?, clientName: String?, now: Long) {
+        recs.value[id]?.let { upsert(it.copy(clientId = clientId, clientName = clientName, clientSent = false, clientError = null)) }
+    }
+    override suspend fun markClientSent(id: String, clientId: String?, error: String?) {
+        recs.value[id]?.takeIf { it.clientId == clientId }?.let { upsert(it.copy(clientSent = true, clientError = error)) }
+    }
+    override suspend fun setMeeting(remoteId: String, meetingId: String) { recs.value.values.filter { it.remoteId == remoteId }.forEach { upsert(it.copy(meetingId = meetingId)) } }
+    override suspend fun byRemoteId(remoteId: String) = recs.value.values.firstOrNull { it.remoteId == remoteId }
+    override suspend fun setTitle(id: String, title: String, now: Long) { recs.value[id]?.let { upsert(it.copy(title = title)) } }
+    override suspend fun toFile() = recs.value.values.filter { !it.clientSent && !it.localOnly && it.syncState in setOf(SyncState.PROCESSING, SyncState.COMPLETED) }
 }
 
 class FakeOutboxDao(private val now: () -> Long) : OutboxDao {
@@ -47,6 +57,7 @@ class FakeOutboxDao(private val now: () -> Long) : OutboxDao {
     override fun observeAll(): Flow<List<OutboxEntity>> = MutableStateFlow(ops.values.toList())
     override suspend fun latestFor(subjectId: String, type: String) =
         ops.values.lastOrNull { it.subjectId == subjectId && it.type.name == type }
+    override suspend fun deleteFor(subjectId: String) { ops.values.removeAll { it.subjectId == subjectId } }
     override fun observePendingCount(): Flow<Int> = MutableStateFlow(0)
     override suspend fun makeDue(subjectId: String, now: Long) {
         ops.replaceAll { _, o -> if (o.subjectId == subjectId && !o.state.isTerminal) o.copy(nextAttemptAtEpochMs = now) else o }
@@ -75,6 +86,8 @@ class FakeInboxDao : InboxDao {
     override fun observeAll(): Flow<List<InboxEntity>> = MutableStateFlow(items.values.toList())
     override fun observeUnread(): Flow<Int> = MutableStateFlow(0)
     override suspend fun markRead(id: String) {}
+    override suspend fun markReadFor(recordingId: String) {}
+    override suspend fun deleteFor(recordingId: String) { items.values.removeAll { it.sourceRecordingId == recordingId } }
 }
 
 /** In-memory server honouring the contract, with fault injection. */
@@ -103,8 +116,17 @@ class FakeIngestApi : IngestApi {
         transcriptFailure?.let { throw it }
         transcripts += transcript
     }
+    val filed = mutableListOf<Pair<String, String?>>()
+    var filingFailure: Exception? = null
+    override suspend fun fileUnder(uploadId: String, clientId: String?) {
+        filingFailure?.let { throw it }
+        filed += uploadId to clientId
+    }
+    val deleted = mutableListOf<String>()
+    override suspend fun rename(uploadId: String, title: String) {}
+    override suspend fun delete(uploadId: String) { deleted += uploadId }
     override suspend fun complete(uploadId: String) = CompleteResponse("job-$uploadId")
     override suspend fun job(jobId: String): JobStatus =
         if (polls++ < jobPollsBeforeDone) JobStatus(jobId, JobState.PROCESSING, retryAfterMs = 1000)
-        else JobStatus(jobId, JobState.COMPLETED, ProcessingResult("Voice note", "Receipt: 3 segments verified", "Fake", 3, 300))
+        else JobStatus(jobId, JobState.COMPLETED, ProcessingResult("Voice note", "Receipt: 3 segments verified", "Fake", 3, 300, meetingId = "m1"))
 }

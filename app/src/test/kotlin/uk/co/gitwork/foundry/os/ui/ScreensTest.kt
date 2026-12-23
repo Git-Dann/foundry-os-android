@@ -43,6 +43,25 @@ import uk.co.gitwork.foundry.core.sync.OsDay
 import uk.co.gitwork.foundry.designsystem.FoundryTheme
 import uk.co.gitwork.foundry.os.AppContainer
 import uk.co.gitwork.foundry.os.FoundryApplication
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import uk.co.gitwork.foundry.core.database.InboxEntity
+import uk.co.gitwork.foundry.core.sync.OsActionItem
+import uk.co.gitwork.foundry.core.sync.OsAnalysis
+import uk.co.gitwork.foundry.core.sync.OsClient
+import uk.co.gitwork.foundry.core.sync.OsDate
+import uk.co.gitwork.foundry.core.sync.OsMeeting
+import uk.co.gitwork.foundry.core.sync.OsPerson
+import uk.co.gitwork.foundry.core.sync.OsTranscriptLine
 
 /** The real app and its screens, drawn off-device. FOUNDRY_SCREENS=<folder> also saves a picture of each. */
 @RunWith(RobolectricTestRunner::class)
@@ -68,6 +87,7 @@ class ScreensTest {
     }
     private fun picture(name: String) {
         val folder = System.getenv("FOUNDRY_SCREENS") ?: return
+        if (name.isEmpty()) return
         File(folder).mkdirs()
         File(folder, "$name.png").outputStream().use { ui.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
@@ -125,10 +145,95 @@ class ScreensTest {
         assertEquals(null, container.conversation.state.value.error)
     }
     @Test fun capture() = show("capture") { CaptureScreen(container) {} }
-    @Test fun recording() { recordings(); show("recording", until = "Speaker 2") { RecordingScreen(container, "r1") {} }; ui.onNodeWithText("Speaker 2", substring = true).assertExists() }
+    @Test fun recording() {
+        recordings()
+        var back = 0
+        show("recording", until = "Speaker 2") { RecordingScreen(container, "r1") { back++ } }
+        ui.onNodeWithText("Speaker 2", substring = true).assertExists()
+        // The way back is at the top of the screen, and stays there however far down you read.
+        ui.onRoot().performTouchInput { swipeUp() }
+        ui.onNodeWithContentDescription("Back").assertIsDisplayed().assert(SemanticsMatcher("near the top") { it.boundsInRoot.top < 60 }).performClick()
+        assertEquals(1, back)
+    }
+    @Test fun `recording in the dark, with nothing to write it out with`() {
+        recordings(); runBlocking { container.database.transcripts().upsert(TranscriptEntity("r1", TranscriptState.QUEUED, 0, 0, 0, null, false, 1)); container.database.transcripts().deleteLines("r1") }
+        show("recording-waiting-dark", dark = true, until = "needs on-phone speech") { RecordingScreen(container, "r1") {} }
+        ui.onNodeWithText("Download").assertIsDisplayed()
+    }
+    @Test fun `renaming and deleting a recording`() {
+        recordings()
+        val sound = File(container.captureEngine.recordingsDir, "r1").apply { mkdirs() }
+        File(sound, "0.wav").writeBytes(ByteArray(64))
+        var back = 0
+        show("", until = "Speaker 2") { RecordingScreen(container, "r1") { back++ } }
+        assertEquals(null, runBlocking { container.rename("r1", " Kick-off ") }) // the box itself is RenameDialogTest
+        assertEquals("Give it a name.", runBlocking { container.rename("r1", " ") })
+        ui.waitUntil(5_000) { ui.onAllNodes(hasText("Kick-off")).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("Delete").performClick()
+        ui.onNodeWithText("Delete this recording?").assertIsDisplayed()
+        ui.onNodeWithText("Keep it").performClick()
+        ui.waitForIdle()
+        assertTrue(sound.exists())
+        ui.onNodeWithContentDescription("Delete").performClick()
+        ui.onNodeWithText("Delete").performClick()
+        ui.waitUntil(5_000) { back == 1 }
+        assertEquals(null, runBlocking { container.database.recordings().get("r1") })
+        assertEquals(0, runBlocking { container.database.transcripts().lines("r1").size })
+        assertFalse(sound.exists())
+    }
+    @Test fun `all recordings, filtered and slid away`() {
+        recordings()
+        var opened: String? = null
+        show("recordings", until = "Website kick-off") { RecordingsScreen(container, { opened = it }) {} }
+        ui.onNodeWithText("Not sent").performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Website kick-off with Sam").assertDoesNotExist()
+        ui.onNodeWithText("All").performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Website kick-off with Sam").performTouchInput { swipeLeft() }
+        ui.waitForIdle()
+        ui.onNodeWithText("Delete this recording?").assertIsDisplayed()
+        ui.onNodeWithText("Keep it").performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Website kick-off with Sam").performClick()
+        assertEquals("r1", opened)
+    }
+    @Test fun `a meeting's notes`() {
+        val m = OsMeeting(
+            "m1", "Website kick-off with Sam", "2026-12-23T09:30:00Z", 1_860_000, "SUMMARISED",
+            "The homepage hero goes. Sam sends new copy by Friday, and the launch stays in January.", listOf("Drop the homepage hero", "Launch in January"),
+            OsAnalysis(people = listOf(OsPerson("Sam", "Speaker 2", "Client")), dates = listOf(OsDate("2027-01-14", "mid January", "Launch"))),
+            listOf(OsTranscriptLine("Speaker 1", "Right, shall we start with the homepage?", 0.4)), null,
+            listOf(OsActionItem("a1", "Send the new homepage copy", "Send the new copy", "Sam", "2026-12-25"), OsActionItem("a2", "Book the launch call", "Book it", null, null, true)), OsClient("c1", "Northwind"),
+        )
+        show("meeting") { SubScreen("Notes", {}) { MeetingNotes(container, m, null, {}, {}) } }
+        ui.onNodeWithText("Northwind").assertExists()
+        ui.onNodeWithText("summarised", substring = true, ignoreCase = true).assertDoesNotExist()
+    }
+    @Test fun `choosing a client`() {
+        container.knownClients = listOf("Acme", "Northwind", "Fabrikam").mapIndexed { i, n -> OsClient("c$i", n) }
+        var picked: OsClient? = null
+        show("clients") { Box(Modifier.background(FoundryTheme.colors.surface0)) { ClientList(container, "c1") { picked = it } } }
+        // Signed out here, so it says so; the list itself is covered end to end.
+        ui.onNodeWithText("Sign in to Foundry", substring = true).assertExists()
+    }
+    @Test fun inbox() {
+        recordings()
+        runBlocking { container.database.inbox().insert(InboxEntity("job:1", "PROCESSING_RESULT", "Website kick-off with Sam", "The homepage hero goes. Sam sends new copy by Friday.", "r1", "Foundry", System.currentTimeMillis(), false)) }
+        show("inbox", until = "homepage hero") { InboxScreen(container, {}, {}) }
+        ui.onNodeWithText("The homepage hero", substring = true).performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Open recording").assertExists()
+    }
+    @Test fun `the whole app, from tab to tab and back`() {
+        recordings()
+        show("app", until = "Recent recordings".uppercase()) { FoundryRoot(container, MutableStateFlow(null)) }
+        ui.onNodeWithText("Website kick-off with Sam").performScrollTo().performClick()
+        ui.waitUntil(5_000) { ui.onAllNodes(hasText("Speaker 2", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        picture("app-recording")
+        ui.onNodeWithContentDescription("Back").performClick(); ui.waitForIdle()
+        for (tab in listOf("Record", "Inbox", "Assistant", "Settings", "Home")) { ui.onAllNodes(hasText(tab) and isSelectable()).onLast().performClick(); ui.waitForIdle() }
+        ui.onNodeWithText("Search recordings and apps").assertExists()
+    }
     @Test fun `recording kept on the phone can't be queued`() {
         recordings(); show("recording-local", until = "Kept on this phone.") { RecordingScreen(container, "r2") {} }
-                ui.onNodeWithText("Queue for sync").assertDoesNotExist()
+        ui.onNodeWithText("Send to Foundry").assertDoesNotExist()
     }
     @Test fun `search finds what was said, and asks Foundry otherwise`() {
         recordings()

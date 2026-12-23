@@ -43,6 +43,10 @@ import uk.co.gitwork.foundry.os.speech.Transcriber
 import uk.co.gitwork.foundry.os.speech.TranscriptionWorker
 import uk.co.gitwork.foundry.os.speech.VoiceInput
 import uk.co.gitwork.foundry.os.speech.VoiceOutput
+import uk.co.gitwork.foundry.core.sync.OsClient
+import uk.co.gitwork.foundry.core.sync.IngestHttpException
+import uk.co.gitwork.foundry.core.model.sync.SyncState
+import androidx.work.ExistingWorkPolicy
 
 /**
  * Composition root. Manual constructor injection (ADR-0007): the graph is small, has no
@@ -95,7 +99,11 @@ class AppContainer(private val app: Application, private val scope: CoroutineSco
     /** Someone asked to record (tile, assistant, a meeting on Home). The Capture screen picks it up once. */
     val captureRequest = MutableStateFlow<CaptureRequest?>(null)
 
+    /** Remembered while the app is open, so choosing a client is instant the second time, and works offline. */
+    @Volatile var knownClients: List<OsClient>? = null
+
     suspend fun signOut() {
+        knownClients = null
         withContext(Dispatchers.IO) { foundryAuth.signOut() }
         syncSettings.leaveFoundry()
         refreshSyncConfigCache()
@@ -115,8 +123,55 @@ class AppContainer(private val app: Application, private val scope: CoroutineSco
     suspend fun send(id: String): EnqueueResult {
         val res = outboxRepository.enqueueRecording(id, DEFAULT_DESTINATION_ID)
         val cfg = syncSettings.current()
-        if (cfg.isConfigured) SyncScheduler.schedule(app, cfg.wifiOnly)
+        // REPLACE: a run waiting out a delay mustn't hold this one up. An upload in progress picks up where it was.
+        if (cfg.isConfigured) SyncScheduler.schedule(app, cfg.wifiOnly, policy = ExistingWorkPolicy.REPLACE)
         return res
+    }
+
+    /** Files [id] under a client, or under none with null. Foundry is told now if it has the recording, else once it does. */
+    suspend fun file(id: String, client: OsClient?) {
+        database.recordings().setClient(id, client?.id, client?.name, System.currentTimeMillis())
+        val cfg = syncSettings.current()
+        if (cfg.isConfigured) SyncScheduler.schedule(app, cfg.wifiOnly, policy = ExistingWorkPolicy.REPLACE)
+    }
+
+    /** Renames [id] here, and in Foundry if it's there. Returns what went wrong, if anything. */
+    suspend fun rename(id: String, title: String): String? {
+        val name = title.trim().take(200).ifEmpty { return "Give it a name." }
+        outboxRepository.uploadId(id)?.takeIf { database.recordings().get(id)?.syncState in IN_FOUNDRY }?.let { upload ->
+            foundry("rename") { ingestApi.rename(upload, name) }?.let { return it }
+        }
+        database.recordings().setTitle(id, name, System.currentTimeMillis())
+        return null
+    }
+
+    /** Is any of [id] in Foundry, so that deleting it there is worth offering? */
+    suspend fun isInFoundry(id: String) = outboxRepository.uploadId(id) != null
+
+    /**
+     * Deletes [id] for good: the sound, its words and anything waiting to be sent. With [alsoFoundry]
+     * Foundry's copy goes first, and if that fails nothing here is touched. Returns what went wrong.
+     */
+    suspend fun delete(id: String, alsoFoundry: Boolean): String? {
+        if ((captureEngine.status.value as? CaptureStatus.Active)?.recordingId == id) return "Stop the recording first."
+        if (alsoFoundry) outboxRepository.uploadId(id)?.let { upload -> foundry("delete") { ingestApi.delete(upload) }?.let { return it } }
+        database.outbox().deleteFor(id)
+        database.inbox().deleteFor(id)
+        database.recordings().delete(id) // takes its segments, bookmarks and transcript with it
+        withContext(Dispatchers.IO) { File(captureEngine.recordingsDir, id).deleteRecursively() }
+        return null
+    }
+
+    private suspend fun foundry(what: String, call: suspend () -> Unit): String? = try {
+        call(); null
+    } catch (e: IngestHttpException) {
+        when (e.status) {
+            401 -> "Sign in to Foundry again in Settings, then try once more."
+            404, 405 -> "Your Foundry can't $what recordings from the phone yet. Nothing has changed."
+            else -> "Foundry wouldn't $what it. Nothing has changed."
+        }
+    } catch (_: java.io.IOException) {
+        "You need to be online to $what it in Foundry too. Nothing has changed."
     }
 
     /** Queues [id] for transcription here. Without the speech pack it does nothing. */
@@ -144,7 +199,7 @@ class AppContainer(private val app: Application, private val scope: CoroutineSco
     /** True when the assistant and processed meetings are available (signed in with Foundry). */
     val foundryReady: Boolean get() = cachedFoundry && cachedEndpoint.isNotBlank()
 
-    companion object { const val DEFAULT_DESTINATION_ID = "dev-ingest" }
+    companion object { const val DEFAULT_DESTINATION_ID = "dev-ingest"; private val IN_FOUNDRY = setOf(SyncState.PROCESSING, SyncState.COMPLETED) }
 }
 
 data class CaptureRequest(val mode: CaptureMode, val title: String? = null)

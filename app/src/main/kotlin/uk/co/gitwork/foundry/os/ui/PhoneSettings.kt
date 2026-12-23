@@ -35,6 +35,8 @@ import uk.co.gitwork.foundry.os.AppContainer
 import uk.co.gitwork.foundry.os.DedicatedPhone
 import uk.co.gitwork.foundry.os.speech.PackDownloadWorker
 import uk.co.gitwork.foundry.os.speech.SpeechPack
+import uk.co.gitwork.foundry.designsystem.FoundryIcons
+import uk.co.gitwork.foundry.designsystem.components.FoundryProgress
 
 private fun holds(context: Context, role: String) = context.getSystemService(RoleManager::class.java)?.isRoleHeld(role) == true
 
@@ -83,6 +85,7 @@ private fun Pack(container: AppContainer, pack: SpeechPack, title: String, insta
         else when (now) {
             is PackDownloadWorker.Companion.State.Downloading -> {
                 Text("Downloading, ${now.percent}%", style = FoundryType.bodySm, color = c.text2)
+                FoundryProgress(now.percent / 100f)
                 FoundryButton("Cancel", { PackDownloadWorker.cancel(context, pack) }, variant = ButtonVariant.TERTIARY)
             }
             PackDownloadWorker.Companion.State.Waiting -> {
@@ -94,7 +97,7 @@ private fun Pack(container: AppContainer, pack: SpeechPack, title: String, insta
             }
             else -> {
                 (now as? PackDownloadWorker.Companion.State.Failed)?.let { Text(it.why, style = FoundryType.bodySm, color = c.dangerText) }
-                FoundryButton("Download", { PackDownloadWorker.start(context, pack, mobileData = false) }, variant = ButtonVariant.PRIMARY)
+                FoundryButton("Download", { PackDownloadWorker.start(context, pack, mobileData = false) }, variant = ButtonVariant.PRIMARY, icon = FoundryIcons.Download)
             }
         }
     }

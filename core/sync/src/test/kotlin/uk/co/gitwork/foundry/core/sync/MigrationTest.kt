@@ -7,6 +7,7 @@ import java.io.File
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -50,6 +51,10 @@ class MigrationTest {
         val r = db.recordings().get("r1")!!
         assertEquals("Kick-off", r.title)
         assertFalse("existing recordings keep syncing as they did", r.localOnly)
+        assertTrue("and there is no filing to do for them", r.clientSent && db.recordings().toFile().isEmpty())
+        db.recordings().setClient("r1", null, null, 2)
+        db.recordings().markClientSent("r1", null, null)
+        assertTrue("null matches null in the database too", db.recordings().get("r1")!!.clientSent)
 
         val t = db.transcripts()
         t.save(TranscriptEntity("r1", TranscriptState.RUNNING, 2_000, 10, 1, null, false, 1),

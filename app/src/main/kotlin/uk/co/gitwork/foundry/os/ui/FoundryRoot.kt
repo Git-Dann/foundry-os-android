@@ -32,18 +32,47 @@ import uk.co.gitwork.foundry.designsystem.FoundryTheme
 import uk.co.gitwork.foundry.designsystem.tokens.FoundryType
 import uk.co.gitwork.foundry.os.AppContainer
 import uk.co.gitwork.foundry.os.MainActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.navigation.NavBackStackEntry
+import uk.co.gitwork.foundry.core.audio.CaptureStatus
+import uk.co.gitwork.foundry.core.audio.RecordingService
+import uk.co.gitwork.foundry.designsystem.FoundryIcons
+import uk.co.gitwork.foundry.designsystem.components.StatusDot
+import uk.co.gitwork.foundry.designsystem.components.Tone
+import uk.co.gitwork.foundry.designsystem.tokens.FoundrySpacing
 
 /**
  * Top-level destinations. Only surfaces that work are listed (spec §38: no non-functional
  * UI). Remote agents live under Settings. Projects and Memory join this list as they ship; the route
  * table is the extension point, not a hard-coded layout.
  */
-enum class Destination(val route: String, val label: String, val mark: String) {
-    HOME("home", "Home", "01"),
-    CAPTURE("capture", "Capture", "02"),
-    INBOX("inbox", "Inbox", "03"),
-    ASSISTANT("assistant", "Assistant", "04"),
-    SETTINGS("settings", "Settings", "05"),
+enum class Destination(val route: String, val label: String, val icon: ImageVector) {
+    HOME("home", "Home", FoundryIcons.Home),
+    CAPTURE("capture", "Record", FoundryIcons.Mic),
+    INBOX("inbox", "Inbox", FoundryIcons.Inbox),
+    ASSISTANT("assistant", "Assistant", FoundryIcons.Spark),
+    SETTINGS("settings", "Settings", FoundryIcons.Settings),
 }
 
 @Composable
@@ -54,6 +83,10 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
     val request by launchRequests.collectAsStateWithLifecycle()
     val isHome = rememberRole(RoleManager.ROLE_HOME)
     val c = FoundryTheme.colors
+    val capture by container.captureEngine.status.collectAsStateWithLifecycle()
+    val active = capture as? CaptureStatus.Active
+    val route = backStack?.destination?.route?.substringBefore("?")
+    val still = FoundryTheme.preferences.reducedMotion
 
     fun go(route: String) = nav.navigate(route) {
         popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -77,10 +110,11 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
         containerColor = c.canvas,
         bottomBar = {
             Column {
+                AnimatedVisibility(active != null && route != Destination.CAPTURE.route) { active?.let { RecordingBar(it) { go(Destination.CAPTURE.route) } } }
                 HorizontalDivider(color = c.border2)
                 NavigationBar(containerColor = c.surface0, tonalElevation = androidx.compose.ui.unit.Dp(0f)) {
                     Destination.entries.forEach { d ->
-                        val selected = backStack?.destination?.route?.substringBefore("?") == d.route
+                        val selected = route == d.route
                         NavigationBarItem(
                             selected = selected,
                             onClick = { go(d.route) },
@@ -91,9 +125,9 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
                                             Text(if (unread > 9) "9+" else "$unread", style = FoundryType.caption)
                                         }
                                     }) {
-                                        Text(d.mark, style = FoundryType.dataLabel)
+                                        TabIcon(d.icon, selected)
                                     }
-                                } else Text(d.mark, style = FoundryType.dataLabel)
+                                } else TabIcon(d.icon, selected)
                             },
                             label = { Text(d.label, style = FoundryType.caption) },
                             colors = NavigationBarItemDefaults.colors(
@@ -108,7 +142,14 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().background(c.canvas).padding(padding)) {
-            NavHost(nav, startDestination = Destination.HOME.route) {
+            // Tabs fade into each other. A screen that opens over another slides in, and back out the way it came.
+            NavHost(
+                nav, startDestination = Destination.HOME.route,
+                enterTransition = { if (still) EnterTransition.None else if (targetState.isTab()) fadeIn(tween(200)) else slideInHorizontally(tween(320)) { it / 4 } + fadeIn(tween(200)) },
+                exitTransition = { if (still) ExitTransition.None else if (targetState.isTab()) fadeOut(tween(120)) else slideOutHorizontally(tween(320)) { -it / 8 } + fadeOut(tween(200)) },
+                popEnterTransition = { if (still) EnterTransition.None else slideInHorizontally(tween(320)) { -it / 8 } + fadeIn(tween(200)) },
+                popExitTransition = { if (still) ExitTransition.None else if (initialState.isTab()) fadeOut(tween(120)) else slideOutHorizontally(tween(320)) { it / 4 } + fadeOut(tween(200)) },
+            ) {
                 composable(Destination.HOME.route) {
                     BackHandler(enabled = isHome) { } // the home screen is the bottom: there is nothing behind it
                     HomeScreen(container, launcher = isHome, HomeActions(
@@ -118,6 +159,7 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
                         search = { nav.navigate("search") { launchSingleTop = true } },
                         openRecording = { nav.navigate("recording/$it") }, openMeeting = { nav.navigate("meeting/$it") },
                         inbox = { go(Destination.INBOX.route) }, agents = { nav.navigate("agents") }, settings = { go(Destination.SETTINGS.route) },
+                        recordings = { nav.navigate("recordings") },
                     ))
                 }
                 composable("search") {
@@ -131,14 +173,38 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
                 }
                 composable(Destination.ASSISTANT.route) { AssistantScreen(container, onSettings = { go(Destination.SETTINGS.route) }) }
                 composable(Destination.SETTINGS.route) { SettingsScreen(container, onAgents = { nav.navigate("agents") }) }
-                composable("agents") { AgentsScreen(container) }
+                composable("agents") { AgentsScreen(container, onBack = { nav.popBackStack() }) }
+                composable("recordings") { RecordingsScreen(container, onOpen = { nav.navigate("recording/$it") }, onBack = { nav.popBackStack() }) }
                 composable("meeting/{id}") { entry ->
-                    MeetingScreen(container, entry.arguments?.getString("id").orEmpty(), onBack = { nav.popBackStack() })
+                    MeetingScreen(container, entry.arguments?.getString("id").orEmpty(), onOpenRecording = { nav.navigate("recording/$it") }, onBack = { nav.popBackStack() })
                 }
                 composable("recording/{id}") { entry ->
-                    RecordingScreen(container, entry.arguments?.getString("id").orEmpty(), onBack = { nav.popBackStack() })
+                    RecordingScreen(container, entry.arguments?.getString("id").orEmpty(), onSettings = { go(Destination.SETTINGS.route) }, onOpenMeeting = { nav.navigate("meeting/$it") }, onBack = { nav.popBackStack() })
                 }
             }
         }
+    }
+}
+
+private fun NavBackStackEntry.isTab() = Destination.entries.any { it.route == destination.route?.substringBefore("?") }
+
+@Composable
+private fun TabIcon(icon: ImageVector, selected: Boolean) {
+    val scale by animateFloatAsState(if (selected && !FoundryTheme.preferences.reducedMotion) 1.12f else 1f, spring(dampingRatio = 0.45f, stiffness = 500f), label = "tab")
+    Icon(icon, null, Modifier.size(24.dp).graphicsLayer { scaleX = scale; scaleY = scale })
+}
+
+/** You're being recorded: said on every screen, and one tap from stopping it. */
+@Composable
+private fun RecordingBar(s: CaptureStatus.Active, onOpen: () -> Unit) {
+    val c = FoundryTheme.colors
+    Row(
+        Modifier.fillMaxWidth().background(c.dangerSoft).clickable(role = Role.Button, onClickLabel = "Open the recorder", onClick = onOpen).heightIn(min = 48.dp).padding(horizontal = FoundrySpacing.md),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FoundrySpacing.xs),
+    ) {
+        StatusDot(Tone.DANGER)
+        Text(if (s.paused) "Paused" else "Recording", style = FoundryType.bodyMdMedium, color = c.dangerText)
+        Text(s.title, style = FoundryType.bodySm, color = c.text2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(RecordingService.formatElapsed(s.elapsedMs), style = FoundryType.timestamp, color = c.dangerText)
     }
 }

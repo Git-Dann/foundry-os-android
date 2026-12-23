@@ -19,6 +19,11 @@ interface IngestApi {
     suspend fun job(jobId: String): JobStatus
     /** The transcript this phone made, so the destination needn't. 409 when it already has one. */
     suspend fun submitTranscript(uploadId: String, transcript: TranscriptDto)
+    /** Files an upload under a client, or under none. 409 until the upload is complete, 403 if they can't use that client. */
+    suspend fun fileUnder(uploadId: String, clientId: String?)
+    suspend fun rename(uploadId: String, title: String)
+    /** Deletes it at the destination for good. Already gone is not an error; 404 is a destination that can't delete yet. */
+    suspend fun delete(uploadId: String)
 }
 
 /** Times in seconds, as the ingest contract has them. */
@@ -93,6 +98,7 @@ data class ProcessingResult(
     val transcript: String? = null,
     val actionItems: List<String> = emptyList(),
     val notes: List<String> = emptyList(),
+    val meetingId: String? = null,
 )
 
 /** Thrown for HTTP responses. [retryable] separates transient faults from permanent ones. */

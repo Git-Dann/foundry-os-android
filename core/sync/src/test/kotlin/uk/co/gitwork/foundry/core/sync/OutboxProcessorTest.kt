@@ -58,6 +58,7 @@ class OutboxProcessorTest {
         assertEquals(SyncState.COMPLETED, recordings.get("r1")!!.syncState)
         assertEquals(1, inbox.items.size)
         assertEquals("remote-r1", recordings.get("r1")!!.remoteId)
+        assertEquals("it knows where its notes are", "m1", recordings.get("r1")!!.meetingId)
     }
 
     @Test fun `interrupted upload resumes without re-sending verified segments`() = runTest {
@@ -164,5 +165,55 @@ class OutboxProcessorTest {
             assertEquals(SyncState.COMPLETED, recordings.get("r1")!!.syncState)
             assertEquals("only a final refusal stops it being offered again", failure.message!!.contains("409"), transcripts.get("r1")!!.sent)
         }
+    }
+
+    @Test fun `a client chosen before sending is filed once the upload is there`() = runTest {
+        recordings.setClient("r1", "c1", "Acme", now)
+        processor.fileClients()
+        assertTrue("nothing to file until it has been sent", api.filed.isEmpty())
+        repo.enqueueRecording("r1", "dev")
+        processor.runOnce()
+        processor.fileClients()
+        processor.fileClients()
+        assertEquals(listOf<Pair<String, String?>>("up-1" to "c1"), api.filed)
+    }
+
+    @Test fun `filing is tried again until it's settled, and a refusal says so`() = runTest {
+        repo.enqueueRecording("r1", "dev")
+        drain()
+        recordings.setClient("r1", null, null, now)
+        for (later in listOf(IOException("offline"), IngestHttpException(404, "Not found"), IngestHttpException(503, "down"))) {
+            api.filingFailure = later
+            processor.fileClients()
+            assertEquals(false, recordings.get("r1")!!.clientSent)
+            assertEquals(now + 3_600_000, processor.nextDueAt())
+        }
+        api.filingFailure = null
+        processor.fileClients()
+        assertEquals("taking it off a client is sent too", listOf<Pair<String, String?>>("up-1" to null), api.filed)
+        assertEquals(null, processor.nextDueAt())
+
+        recordings.setClient("r1", "c2", "Northwind", now)
+        api.filingFailure = IngestHttpException(403, "No access")
+        processor.fileClients()
+        assertTrue(recordings.get("r1")!!.run { clientSent && clientError != null })
+        assertEquals("the recording itself is untouched", SyncState.COMPLETED, recordings.get("r1")!!.syncState)
+    }
+
+    @Test fun `a recording kept on the phone is never filed`() = runTest {
+        repo.enqueueRecording("r1", "dev")
+        drain()
+        recordings.setClient("r1", "c1", "Acme", now)
+        recordings.setLocalOnly("r1", true, now)
+        processor.fileClients()
+        assertTrue(api.filed.isEmpty())
+    }
+
+    @Test fun `deleting a queued recording leaves nothing behind to send`() = runTest {
+        repo.enqueueRecording("r1", "dev")
+        recordings.delete("r1")
+        drain()
+        assertTrue(outbox.ops.isEmpty())
+        assertTrue(api.sessions.isEmpty())
     }
 }

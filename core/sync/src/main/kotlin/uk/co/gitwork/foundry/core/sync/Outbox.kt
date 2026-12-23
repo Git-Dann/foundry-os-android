@@ -71,7 +71,14 @@ class OutboxRepository(
         outbox.update(op.copy(state = SyncState.CANCELLED))
         recordings.setSyncState(recordingId, SyncState.CANCELLED, clock())
     }
+
+    /** What the destination calls this recording, once some of it has been sent there. */
+    suspend fun uploadId(recordingId: String): String? =
+        outbox.latestFor(recordingId, OperationType.UPLOAD_RECORDING.name)?.let(::uploadIdOf)
 }
+
+private fun uploadIdOf(op: OutboxEntity): String? =
+    op.remoteCursorJson?.let { cursorJson.decodeFromString(UploadCursor.serializer(), it) }?.uploadId
 
 sealed interface EnqueueResult {
     data object Queued : EnqueueResult
@@ -107,12 +114,34 @@ class OutboxProcessor(
         return due.size
     }
 
-    suspend fun nextDueAt(): Long? = outbox.nextDueAt()
+    /** When there is next something to do. Filing that couldn't be done is tried again hourly. */
+    suspend fun nextDueAt(): Long? =
+        listOfNotNull(outbox.nextDueAt(), if (recordings.toFile().isNotEmpty()) clock() + FILING_RETRY_MS else null).minOrNull()
+
+    /**
+     * Tells Foundry which client each sent recording belongs to. Separate from the upload, so
+     * choosing a client late works and a refusal never costs the recording.
+     */
+    suspend fun fileClients() {
+        for (rec in recordings.toFile()) {
+            val op = outbox.latestFor(rec.id, OperationType.UPLOAD_RECORDING.name) ?: continue
+            val uploadId = uploadIdOf(op) ?: continue
+            try {
+                api.fileUnder(uploadId, rec.clientId)
+                recordings.markClientSent(rec.id, rec.clientId, null)
+            } catch (e: IngestHttpException) {
+                // 401 clears on signing in, 404 is a Foundry that can't file yet, 409 is one still finishing the upload.
+                if (!e.retryable && e.status !in setOf(401, 404, 409)) recordings.markClientSent(rec.id, rec.clientId, "Foundry wouldn't file it there. You may no longer have access to that client.")
+            } catch (_: IOException) {
+                return // offline: the rest would fail too
+            }
+        }
+    }
 
     private suspend fun step(initial: OutboxEntity) {
         var op = initial
         val recordingId = op.subjectId ?: return fail(op, "Operation has no recording")
-        val rec = recordings.get(recordingId) ?: return fail(op, "Recording was deleted")
+        val rec = recordings.get(recordingId) ?: return outbox.deleteFor(recordingId)
         if (rec.localOnly) {
             // Checked again here: it may have been marked after it was queued.
             outbox.update(op.copy(state = SyncState.CANCELLED, lastError = null))
@@ -200,6 +229,7 @@ class OutboxProcessor(
             JobState.FAILED -> fail(op, "Processing failed: ${status.error ?: "no reason given"}")
             JobState.COMPLETED -> {
                 val r = status.result
+                r?.meetingId?.let { m -> recordings.get(recordingId)?.remoteId?.let { recordings.setMeeting(it, m) } }
                 val body = buildString {
                     append(r?.summary ?: "Completed with no result body.")
                     r?.transcript?.let { append("\n\nTranscript\n").append(it) }
@@ -221,6 +251,7 @@ class OutboxProcessor(
     }
 
     private suspend fun save(op: OutboxEntity, recordingId: String): OutboxEntity {
+        if (recordings.get(recordingId) == null) return op
         outbox.update(op)
         recordings.setSyncState(recordingId, op.state, clock())
         return op
@@ -235,11 +266,15 @@ class OutboxProcessor(
     }
 
     private suspend fun fail(op: OutboxEntity, reason: String) {
+        // Deleted while it was being sent: there is nothing left to fail.
+        if (op.subjectId?.let { recordings.get(it) } == null) return
         outbox.update(op.copy(state = SyncState.FAILED, lastError = reason))
         op.subjectId?.let { recordings.setSyncState(it, SyncState.FAILED, clock()) }
     }
 
     private fun encode(c: UploadCursor) = cursorJson.encodeToString(UploadCursor.serializer(), c)
+
+    private companion object { const val FILING_RETRY_MS = 60 * 60_000L }
 }
 
 /** Lines as the contract wants them: timed text, and one turn per run of the same speaker. */

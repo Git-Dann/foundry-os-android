@@ -20,6 +20,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import uk.co.gitwork.foundry.core.audio.CaptureStatus
@@ -50,7 +51,14 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Coroutin
             val next = dao.next() ?: break
             val title = c.database.recordings().get(next.recordingId)?.title ?: "Recording"
             orNull { setForeground(SpeechNotice.info(applicationContext, SpeechNotice.TRANSCRIBING, "Transcribing on this phone", title)) }
-            if (c.transcriber.run(next) { !capturing() && !isStopped }) {
+            val finished = try {
+                c.transcriber.run(next) { !capturing() && !isStopped }
+            } catch (e: Exception) {
+                // Deleted while it was being written out: carry on with the rest.
+                if (e is CancellationException || c.database.recordings().get(next.recordingId) != null) throw e
+                continue
+            }
+            if (finished) {
                 // If the audio is already with Foundry, the words can follow it now.
                 c.database.outbox().makeDue(next.recordingId, System.currentTimeMillis())
                 val cfg = c.syncSettings.current()

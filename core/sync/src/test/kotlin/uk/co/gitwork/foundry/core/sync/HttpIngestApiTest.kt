@@ -52,4 +52,14 @@ class HttpIngestApiTest {
             assertTrue(e.message!!.contains("Hash mismatch"))
         }
     }
+
+    @Test fun `filing, renaming and deleting say what they mean`() = runTest {
+        repeat(4) { server.enqueue(MockResponse.Builder().code(200).body("{}").build()) }
+        api.fileUnder("u1", "c1"); api.fileUnder("u1", null); api.rename("u1", "Kick-\"off\""); api.delete("u1")
+        fun next() = server.takeRequest().let { "${it.method} ${it.url.encodedPath} ${it.body?.utf8().orEmpty()}".trim() }
+        assertEquals("PUT /api/os/v1/uploads/u1/client {\"clientId\":\"c1\"}", next())
+        assertEquals("no client is said out loud, not left out", "PUT /api/os/v1/uploads/u1/client {\"clientId\":null}", next())
+        assertEquals("PATCH /api/os/v1/uploads/u1 {\"title\":\"Kick-\\\"off\\\"\"}", next())
+        assertEquals("DELETE /api/os/v1/uploads/u1", next())
+    }
 }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -59,6 +58,14 @@ import uk.co.gitwork.foundry.os.AppContainer
 import uk.co.gitwork.foundry.os.MainActivity
 import uk.co.gitwork.foundry.os.assistant.Conversation
 import uk.co.gitwork.foundry.os.speech.SpeechPack
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.runtime.mutableLongStateOf
+import kotlinx.coroutines.delay
+import uk.co.gitwork.foundry.designsystem.FoundryIcons
+import uk.co.gitwork.foundry.designsystem.components.Appear
+import uk.co.gitwork.foundry.designsystem.components.IconAction
+import uk.co.gitwork.foundry.designsystem.components.TypingDots
+import uk.co.gitwork.foundry.designsystem.components.Waveform
 
 /**
  * Step 12–13: talk to Foundry, by voice or keyboard. Speech becomes text on the phone; the text
@@ -116,13 +123,18 @@ private fun ConversationList(container: AppContainer, modifier: Modifier, header
     LazyColumn(modifier.fillMaxWidth(), state = list, contentPadding = PaddingValues(FoundrySpacing.md), verticalArrangement = Arrangement.spacedBy(FoundrySpacing.sm)) {
         header?.let { item { it() } }
         if (s.turns.isEmpty()) item {
-            Text(
-                if (container.foundryReady) "Try “What's overdue?”, “What did we agree with Sam last week?”, “Record a meeting” or “Set a timer for ten minutes”."
-                else "Recording, timers, alarms and opening apps work now. Sign in to Foundry in Settings to ask about your work.",
-                style = FoundryType.bodySm, color = c.text3,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(FoundrySpacing.sm)) {
+                Text(
+                    if (container.foundryReady) "Tap one to try it, or ask your own."
+                    else "Recording, timers, alarms and opening apps work now. Sign in to Foundry in Settings to ask about your work.",
+                    style = FoundryType.bodySm, color = c.text3,
+                )
+                val ideas = if (container.foundryReady) listOf("What's overdue?", "What's on today?", "What came out of my last meeting?", "Set a timer for ten minutes")
+                    else listOf("Set a timer for ten minutes", "Record a voice note")
+                Chips(ideas, picked = "", { it }, chat::send)
+            }
         }
-        items(s.turns) { Bubble(it) }
+        items(s.turns) { Appear { Bubble(it) } }
         s.pending?.let { p ->
             item(key = "pending-${p.id}") {
                 WidgetCard(0, "Approve this change?") {
@@ -154,7 +166,12 @@ private fun ConversationList(container: AppContainer, modifier: Modifier, header
             Conversation.Phase.HEARING -> "Working out what you said…"
             Conversation.Phase.THINKING -> "Thinking…"
         }
-        status?.let { item { Text(it, style = FoundryType.bodySm, color = c.text3, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) } }
+        status?.let { item(key = "status") {
+            Row(Modifier.animateItem(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
+                TypingDots()
+                Text(it, style = FoundryType.bodySm, color = c.text3, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+        } }
         s.error?.let { item { Text(it, style = FoundryType.bodySm, color = c.dangerText) } }
         if (s.turns.isNotEmpty() && idle) item { FoundryButton("New conversation", { chat.clear() }, variant = ButtonVariant.TERTIARY) }
     }
@@ -177,20 +194,22 @@ private fun ConversationInput(container: AppContainer, onSettings: () -> Unit) {
     fun send() { if (draft.isNotBlank() && idle) { chat.send(draft); draft = "" } }
 
     Column(Modifier.fillMaxWidth().padding(FoundrySpacing.sm), verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
-        if (s.phase == Conversation.Phase.LISTENING) Box(Modifier.fillMaxWidth().height(4.dp).background(c.border2, RoundedCornerShape(2.dp))) {
-            Box(Modifier.fillMaxWidth(level.coerceIn(0.02f, 1f)).height(4.dp).background(c.danger, RoundedCornerShape(2.dp)))
+        AnimatedVisibility(s.phase == Conversation.Phase.LISTENING) {
+            var tick by remember { mutableLongStateOf(0L) }
+            LaunchedEffect(Unit) { while (true) { delay(60); tick++ } }
+            Waveform(level, tick, live = true)
         }
         if (refused) Text("Microphone permission was refused. Allow it in Android's settings to talk.", style = FoundryType.caption, color = c.dangerText)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
             val wide = Modifier.weight(1f).heightIn(min = 56.dp)
             when {
                 s.phase == Conversation.Phase.LISTENING -> {
-                    FoundryButton("Done talking", { chat.finishTalking() }, wide, variant = ButtonVariant.PRIMARY)
+                    FoundryButton("Done talking", { chat.finishTalking() }, wide, variant = ButtonVariant.PRIMARY, icon = FoundryIcons.Check)
                     FoundryButton("Cancel", { chat.stop() }, Modifier.heightIn(min = 56.dp))
                 }
                 !idle -> FoundryButton("Stop", { chat.stop() }, wide)
                 speaking -> FoundryButton("Stop speaking", { container.voiceOutput.stop() }, wide)
-                canHear -> FoundryButton("Talk", { if (container.voiceInput.hasPermission) chat.listen() else mic.launch(Manifest.permission.RECORD_AUDIO) }, wide, variant = ButtonVariant.PRIMARY)
+                canHear -> FoundryButton("Talk", { if (container.voiceInput.hasPermission) chat.listen() else mic.launch(Manifest.permission.RECORD_AUDIO) }, wide, variant = ButtonVariant.PRIMARY, icon = FoundryIcons.Mic)
                 else -> FoundryButton("Set up talking", onSettings, wide)
             }
         }
@@ -204,7 +223,7 @@ private fun ConversationInput(container: AppContainer, onSettings: () -> Unit) {
                 shape = RoundedCornerShape(6.dp),
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.brand, unfocusedBorderColor = c.border1, focusedContainerColor = c.surface0, unfocusedContainerColor = c.surface0),
             )
-            FoundryButton("Send", enabled = draft.isNotBlank() && idle, onClick = ::send)
+            IconAction(FoundryIcons.Send, "Send", ::send, tint = c.brand, enabled = draft.isNotBlank() && idle)
         }
     }
 }

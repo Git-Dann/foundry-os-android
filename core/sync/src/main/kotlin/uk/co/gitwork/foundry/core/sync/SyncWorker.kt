@@ -29,6 +29,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         if (!config.isConfigured) return Result.success() // stays QUEUED; UI explains why
         var rounds = 0
         while (rounds++ < MAX_ROUNDS_PER_RUN && deps.outboxProcessor.runOnce() > 0) { /* drain */ }
+        deps.outboxProcessor.fileClients()
         deps.outboxProcessor.nextDueAt()?.let { next ->
             val delay = (next - System.currentTimeMillis()).coerceAtLeast(0)
             // APPEND_OR_REPLACE: chain after this run. REPLACE here would cancel the worker that is running it.

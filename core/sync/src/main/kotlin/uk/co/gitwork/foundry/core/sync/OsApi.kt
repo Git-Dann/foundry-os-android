@@ -18,8 +18,13 @@ import okhttp3.RequestBody.Companion.toRequestBody
 
 @Serializable data class OsMeetingSummary(
     val id: String, val title: String, val startedAt: String? = null, val durationMs: Long? = null,
-    val status: String, val summary: String? = null,
+    val status: String, val summary: String? = null, val client: OsClient? = null,
+    val osUpload: OsUploadRef? = null,
 )
+/** The upload it was made from, which is how a phone recognises its own recording. */
+@Serializable data class OsUploadRef(val id: String)
+@Serializable data class OsClient(val id: String, val name: String)
+@Serializable data class OsClients(val clients: List<OsClient> = emptyList())
 @Serializable data class OsMeetingList(val meetings: List<OsMeetingSummary> = emptyList())
 @Serializable data class OsActionItem(
     val id: String, val title: String? = null, val text: String, val owner: String? = null,
@@ -38,6 +43,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
     val status: String, val summary: String? = null, val decisions: List<String>? = null,
     val analysis: OsAnalysis? = null, val transcriptData: List<OsTranscriptLine>? = null,
     val summaryError: String? = null, val actionItems: List<OsActionItem> = emptyList(),
+    val client: OsClient? = null, val osUpload: OsUploadRef? = null,
 )
 
 @Serializable data class ChatTurn(val role: String, val text: String)
@@ -60,6 +66,12 @@ import okhttp3.RequestBody.Companion.toRequestBody
 @Serializable private data class TextBody(val text: String)
 @Serializable private data class NameBody(val name: String)
 
+internal fun clientBody(clientId: String?): String =
+    kotlinx.serialization.json.JsonObject(mapOf("clientId" to kotlinx.serialization.json.JsonPrimitive(clientId))).toString()
+
+internal fun titleBody(title: String): String =
+    kotlinx.serialization.json.JsonObject(mapOf("title" to kotlinx.serialization.json.JsonPrimitive(title))).toString()
+
 class OsApi(
     private val baseUrl: () -> String,
     private val token: () -> String?,
@@ -72,6 +84,11 @@ class OsApi(
 
     suspend fun meetings(): List<OsMeetingSummary> = send("GET", url("meetings")) { json.decodeFromString(OsMeetingList.serializer(), it).meetings }
     suspend fun meeting(id: String): OsMeeting = send("GET", url("meetings", id)) { json.decodeFromString(OsMeeting.serializer(), it) }
+    /** The clients this person can file a recording under. 404 on an older Foundry. */
+    suspend fun clients(): List<OsClient> = send("GET", url("clients")) { json.decodeFromString(OsClients.serializer(), it).clients }
+    suspend fun fileMeeting(id: String, clientId: String?) = send("PATCH", url("meetings", id), clientBody(clientId)) { }
+    suspend fun renameMeeting(id: String, title: String) = send("PATCH", url("meetings", id), titleBody(title)) { }
+    suspend fun deleteMeeting(id: String) = send("DELETE", url("meetings", id)) { }
     suspend fun setDone(itemId: String, done: Boolean) =
         send("PATCH", url("action-items", itemId), json.encodeToString(DoneBody.serializer(), DoneBody(done))) { }
 

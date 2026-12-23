@@ -14,6 +14,9 @@ import uk.co.gitwork.foundry.designsystem.tokens.FoundryColors
 import uk.co.gitwork.foundry.designsystem.tokens.FoundryDarkColors
 import uk.co.gitwork.foundry.designsystem.tokens.FoundryLightColors
 import uk.co.gitwork.foundry.designsystem.tokens.FoundryType
+import android.provider.Settings
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 
 val LocalFoundryColors = staticCompositionLocalOf { FoundryLightColors }
 
@@ -42,7 +45,7 @@ object FoundryTheme {
 @Composable
 fun FoundryTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    preferences: FoundryPreferences = FoundryPreferences(),
+    preferences: FoundryPreferences = rememberPreferences(),
     content: @Composable () -> Unit,
 ) {
     val colors = if (darkTheme) FoundryDarkColors else FoundryLightColors
@@ -52,6 +55,13 @@ fun FoundryTheme(
     ) {
         MaterialTheme(colorScheme = colors.toMaterial(), typography = foundryTypography, content = content)
     }
+}
+
+/** Android's own "Remove animations" switch sets the animator scale to nought. */
+@Composable
+private fun rememberPreferences(): FoundryPreferences {
+    val resolver = LocalContext.current.contentResolver
+    return remember { FoundryPreferences(reducedMotion = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f) }
 }
 
 private fun FoundryColors.toMaterial(): ColorScheme {

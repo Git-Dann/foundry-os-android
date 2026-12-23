@@ -68,10 +68,14 @@ import uk.co.gitwork.foundry.designsystem.tokens.FoundrySpacing
 import uk.co.gitwork.foundry.designsystem.tokens.FoundryType
 import uk.co.gitwork.foundry.os.AppContainer
 import uk.co.gitwork.foundry.os.CaptureRequest
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import uk.co.gitwork.foundry.designsystem.FoundryIcons
+import uk.co.gitwork.foundry.designsystem.components.Appear
 
 class HomeActions(
     val openCapture: () -> Unit, val record: (CaptureRequest) -> Unit, val talk: () -> Unit, val search: () -> Unit,
-    val openRecording: (String) -> Unit, val openMeeting: (String) -> Unit, val inbox: () -> Unit, val agents: () -> Unit, val settings: () -> Unit,
+    val openRecording: (String) -> Unit, val openMeeting: (String) -> Unit, val inbox: () -> Unit, val agents: () -> Unit, val settings: () -> Unit, val recordings: () -> Unit = {},
 )
 
 /**
@@ -118,19 +122,19 @@ fun HomeScreen(container: AppContainer, launcher: Boolean, go: HomeActions) {
             item(key = "do") {
                 Row(horizontalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
                     val big = Modifier.weight(1f).heightIn(min = 56.dp)
-                    FoundryButton("Talk", go.talk, big, variant = ButtonVariant.PRIMARY)
-                    FoundryButton(if (active != null) "● ${RecordingService.formatElapsed(active.elapsedMs)}" else "Record", go.openCapture, big,
-                        variant = if (active != null) ButtonVariant.DANGER else ButtonVariant.SECONDARY)
+                    FoundryButton("Talk", go.talk, big, variant = ButtonVariant.PRIMARY, icon = FoundryIcons.Spark)
+                    FoundryButton(if (active != null) RecordingService.formatElapsed(active.elapsedMs) else "Record", if (active != null) go.openCapture else ({ go.record(CaptureRequest(CaptureMode.VOICE_NOTE)) }), big,
+                        variant = if (active != null) ButtonVariant.DANGER else ButtonVariant.SECONDARY, icon = if (active != null) FoundryIcons.Stop else FoundryIcons.Mic)
                 }
             }
             item(key = "search") { SearchButton(if (launcher) "Search apps and recordings" else "Search recordings and apps", go.search) }
 
             day?.let { d ->
                 val view = DayView.of(d.day, now, ZoneId.systemDefault(), hours24)
-                item(key = "today") { Today(d, view, now, recording = active != null, go) }
-                if (view.tasks.isNotEmpty()) item(key = "tasks") { Tasks(d.day, view) }
+                item(key = "today") { Appear(0) { Today(d, view, now, recording = active != null, go) } }
+                if (view.tasks.isNotEmpty()) item(key = "tasks") { Appear(1) { Tasks(d.day, view) } }
                 if (d.day.actionItems.isNotEmpty()) item(key = "actions") {
-                    ActionItems(d.day, go.openMeeting) { id -> scope.launch { runCatching { container.osApi.setDone(id, true) }.onSuccess { container.dayFeed.refresh(force = true) } } }
+                    Appear(2) { ActionItems(d.day, go.openMeeting) { id -> scope.launch { runCatching { container.osApi.setDone(id, true) }.onSuccess { container.dayFeed.refresh(force = true) } } } }
                 }
             }
 
@@ -151,7 +155,7 @@ fun HomeScreen(container: AppContainer, launcher: Boolean, go: HomeActions) {
             item(key = "setup") { SetupCard(container, go.settings) }
 
             item(key = "recent") {
-                WidgetCard(6, "Recent recordings", contentPadding = PaddingValues(0.dp)) {
+                Appear(3) { WidgetCard(6, "Recent recordings", contentPadding = PaddingValues(0.dp), trailing = { if (recordings.isNotEmpty()) FoundryButton("See all", go.recordings, variant = ButtonVariant.TERTIARY) }) {
                     Column {
                         if (recordings.isEmpty()) Text("Nothing yet. Your recordings appear here, with where each one is up to.",
                             style = FoundryType.bodySm, color = c.text3, modifier = Modifier.padding(FoundrySpacing.md))
@@ -160,7 +164,7 @@ fun HomeScreen(container: AppContainer, launcher: Boolean, go: HomeActions) {
                             RecordingRow(r, byRecording[r.id]) { go.openRecording(r.id) }
                         }
                     }
-                }
+                } }
             }
         }
         if (launcher) Dock(container, go.search)
@@ -191,7 +195,12 @@ fun SearchButton(label: String, onClick: () -> Unit) {
         Modifier.fillMaxWidth().heightIn(min = 48.dp).background(c.surface0, shape).border(1.dp, c.border1, shape)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = FoundrySpacing.sm),
         contentAlignment = Alignment.CenterStart,
-    ) { Text(label, style = FoundryType.bodySm, color = c.text4) }
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
+            Icon(FoundryIcons.Search, null, Modifier.size(18.dp), c.text4)
+            Text(label, style = FoundryType.bodySm, color = c.text4)
+        }
+    }
 }
 
 @Composable
@@ -283,9 +292,10 @@ fun RecordingRow(r: RecordingEntity, transcript: TranscriptEntity?, onClick: () 
         TranscriptState.READY -> " · Transcript"
         TranscriptState.RUNNING -> " · Transcribing ${percent(transcript, r)}%"
         TranscriptState.QUEUED -> " · Transcript queued"
-        TranscriptState.FAILED, null -> ""
+        TranscriptState.FAILED -> " · Transcript failed"
+        null -> ""
     }
-    Line(r.title, "${RecordingService.formatElapsed(r.durationMs)} · ${formatWhen(r.startedAtEpochMs)}$words", {
+    Line(r.title, "${RecordingService.formatElapsed(r.durationMs)} · ${formatWhen(r.startedAtEpochMs)}${r.clientName?.let { " · $it" } ?: words}", {
         when {
             r.captureState.name == "RECOVERED" && r.syncState == SyncState.LOCAL -> StatusBadge("Recovered", Tone.WARNING)
             r.localOnly -> StatusBadge("Phone only", Tone.NEUTRAL)

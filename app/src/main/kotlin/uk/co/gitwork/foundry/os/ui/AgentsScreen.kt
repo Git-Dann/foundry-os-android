@@ -35,7 +35,6 @@ import uk.co.gitwork.foundry.core.sync.CreateAgentSession
 import uk.co.gitwork.foundry.designsystem.FoundryTheme
 import uk.co.gitwork.foundry.designsystem.components.ButtonVariant
 import uk.co.gitwork.foundry.designsystem.components.FoundryButton
-import uk.co.gitwork.foundry.designsystem.components.PageTitle
 import uk.co.gitwork.foundry.designsystem.components.StatusBadge
 import uk.co.gitwork.foundry.designsystem.components.Tone
 import uk.co.gitwork.foundry.designsystem.components.WidgetCard
@@ -44,6 +43,8 @@ import uk.co.gitwork.foundry.designsystem.tokens.FoundrySpacing
 import uk.co.gitwork.foundry.designsystem.tokens.FoundryType
 import uk.co.gitwork.foundry.os.AppContainer
 import java.util.UUID
+import androidx.compose.foundation.layout.fillMaxSize
+import uk.co.gitwork.foundry.designsystem.components.FoundryTopBar
 
 /**
  * Remote agents (spec §16, ADR 0008). Lists hosts that have checked in with the relay, sends a
@@ -51,7 +52,7 @@ import java.util.UUID
  * exact command before anything runs. Every state shown comes from the relay; nothing is simulated.
  */
 @Composable
-fun AgentsScreen(container: AppContainer) {
+fun AgentsScreen(container: AppContainer, onBack: () -> Unit) {
     val api = container.agentApi
     val scope = rememberCoroutineScope()
     val c = FoundryTheme.colors
@@ -83,8 +84,10 @@ fun AgentsScreen(container: AppContainer) {
     val host = hosts.firstOrNull { it.hostId == selectedHost }
     val action: AgentAction? = host?.actions?.firstOrNull { it.id == selectedAction }
 
-    LazyColumn(contentPadding = PaddingValues(FoundrySpacing.md), verticalArrangement = Arrangement.spacedBy(FoundrySpacing.sm)) {
-        item { PageTitle("Agents", subtitle = "Ask your own machines to do named jobs. Nothing runs until you approve the exact command here.") }
+    Column(Modifier.fillMaxSize()) {
+    FoundryTopBar("Agents", onBack)
+    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(FoundrySpacing.md), verticalArrangement = Arrangement.spacedBy(FoundrySpacing.sm)) {
+        item { Text("Ask your own machines to do named jobs. Nothing runs until you approve the exact command here.", style = FoundryType.bodySm, color = c.text3) }
         error?.let { item { Text(it, style = FoundryType.bodySm, color = c.dangerText) } }
         if (container.foundryReady) item { RegisterHostCard(container) }
 
@@ -145,6 +148,7 @@ fun AgentsScreen(container: AppContainer) {
                 onDecide = { approve -> scope.launch { s.pendingApproval?.let { a -> runCatching { api.decide(a.id, approve) }.onFailure { error = it.message } }; runCatching { api.session(id) }.onSuccess { sessions[id] = it } } },
                 onCancel = { scope.launch { runCatching { api.cancel(id) }.onSuccess { sessions[id] = it } } })
         }
+    }
     }
 }
 
