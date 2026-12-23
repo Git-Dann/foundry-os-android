@@ -122,6 +122,8 @@ class OutboxProcessor(
     private val destinationName: () -> String,
     private val backoff: Backoff = Backoff(),
     private val pollIntervalMs: Long = 3_000,
+    /** A recording's notes have arrived. */
+    private val onProcessed: suspend (String) -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     /** Processes everything currently due. Returns the number of operations touched. */
@@ -308,6 +310,7 @@ class OutboxProcessor(
                 if (recordings.get(recordingId) == null) return inbox.deleteFor(recordingId)
                 outbox.update(op.copy(state = SyncState.COMPLETED, lastError = null))
                 recordings.setSyncState(recordingId, SyncState.COMPLETED, clock())
+                onProcessed(recordingId)
             }
         }
     }

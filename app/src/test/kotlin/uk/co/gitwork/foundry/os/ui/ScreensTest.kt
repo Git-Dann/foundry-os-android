@@ -1,5 +1,7 @@
 package uk.co.gitwork.foundry.os.ui
 
+import androidx.compose.foundation.layout.Column
+import uk.co.gitwork.foundry.os.BringingIn
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -169,6 +171,21 @@ class ScreensTest {
         ui.onNodeWithText("Name the speakers").assertExists()
         ui.onNodeWithContentDescription("Forward 15 seconds").assertDoesNotExist() // no sound saved for this one
     }
+    @Test fun `finding words in a long transcript`() {
+        recordings()
+        runBlocking { container.database.transcripts().upsertLines((3..12).map { TranscriptLineEntity("r1", it, it * 10_000L, it * 10_000L + 4_000, it % 2 + 1, if (it == 9) "The Homepage copy is the last thing." else "Line number $it.") }) }
+        show("", until = "Speaker 2") { RecordingScreen(container, "r1") {} }
+        ui.onNodeWithContentDescription("Find in this transcript").performTextInput("homepage")
+        ui.waitUntil(5_000) { ui.onAllNodes(hasText("2 places")).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Line number 5.", substring = true).assertDoesNotExist()
+        ui.onNodeWithText("The Homepage copy is the last thing.").assertExists()
+        ui.waitForIdle(); picture("find")
+    }
+    @Test fun `audio coming in, and one that couldn't`() {
+        show("incoming") { Column { IncomingBar(BringingIn.Working(0.4f)) {}; IncomingBar(BringingIn.Failed("There's no sound in that file.")) {} } }
+        ui.onNodeWithContentDescription("Cancel").assertExists()
+        ui.onNodeWithContentDescription("Dismiss").assertExists()
+    }
     @Test fun `recording in the dark, with nothing to write it out with`() {
         recordings(); runBlocking { container.database.transcripts().upsert(TranscriptEntity("r1", TranscriptState.QUEUED, 0, 0, 0, null, false, 1)); container.database.transcripts().deleteLines("r1") }
         show("recording-waiting-dark", dark = true, until = "needs on-phone speech") { RecordingScreen(container, "r1") {} }
@@ -299,7 +316,7 @@ class ScreensTest {
     }
     @Test fun `search finds what was said, and asks Foundry otherwise`() {
         recordings()
-        show("search") { SearchScreen(container, {}, {}, {}) }
+        show("search") { SearchScreen(container, { _, _ -> }, {}, {}) }
         ui.onNodeWithContentDescription("Search").performTextInput("new copy")
         ui.waitUntil(10_000) { ui.onAllNodes(hasText("send the new copy", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Ask Foundry “new copy”").assertExists()

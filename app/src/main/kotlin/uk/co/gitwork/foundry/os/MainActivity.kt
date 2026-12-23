@@ -2,7 +2,9 @@ package uk.co.gitwork.foundry.os
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import androidx.core.content.IntentCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -23,7 +25,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handle(intent)
+        handle(intent, fresh = savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0)
         setContent {
             FoundryTheme {
                 FoundryRoot(container, launchRequests)
@@ -36,7 +38,7 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
-    private fun handle(intent: Intent?) {
+    private fun handle(intent: Intent?, fresh: Boolean = true) {
         val data = intent?.data
         if (intent?.action == Intent.ACTION_VIEW && data != null && data.path == "/oauth/callback") {
             lifecycleScope.launch {
@@ -55,6 +57,8 @@ class MainActivity : ComponentActivity() {
         }
         if (intent?.hasCategory(Intent.CATEGORY_HOME) == true) { launchRequests.value = ACTION_HOME; return }
         when (intent?.action) {
+            // Once only: a rotated or restored screen is handed the same intent again.
+            Intent.ACTION_SEND -> if (fresh) IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(container::bringIn)
             ACTION_START_CAPTURE -> {
                 val mode = CaptureMode.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_MODE) } ?: CaptureMode.VOICE_NOTE
                 container.captureRequest.value = CaptureRequest(mode, intent.getStringExtra(EXTRA_TITLE))
@@ -63,6 +67,7 @@ class MainActivity : ComponentActivity() {
             ACTION_OPEN_CAPTURE -> launchRequests.value = ACTION_OPEN_CAPTURE
             ACTION_OPEN_ASSISTANT -> launchRequests.value = ACTION_OPEN_ASSISTANT
             ACTION_OPEN_AGENTS -> launchRequests.value = ACTION_OPEN_AGENTS
+            ACTION_OPEN_RECORDING -> intent.getStringExtra(EXTRA_ID)?.let { launchRequests.value = "$ACTION_OPEN_RECORDING:$it" }
             ACTION_OPEN_MEETING -> intent.getStringExtra(EXTRA_ID)?.let { launchRequests.value = "$ACTION_OPEN_MEETING:$it" }
         }
     }
@@ -74,6 +79,7 @@ class MainActivity : ComponentActivity() {
         const val ACTION_OPEN_ASSISTANT = "uk.co.gitwork.foundry.os.OPEN_ASSISTANT"
         const val ACTION_OPEN_AGENTS = "uk.co.gitwork.foundry.os.OPEN_AGENTS"
         const val ACTION_OPEN_MEETING = "uk.co.gitwork.foundry.os.OPEN_MEETING"
+        const val ACTION_OPEN_RECORDING = "uk.co.gitwork.foundry.os.OPEN_RECORDING"
         const val ACTION_HOME = "uk.co.gitwork.foundry.os.HOME"
         const val EXTRA_ID = "id"
         private const val EXTRA_MODE = "mode"

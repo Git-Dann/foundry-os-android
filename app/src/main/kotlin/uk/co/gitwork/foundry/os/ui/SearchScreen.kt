@@ -68,7 +68,7 @@ import uk.co.gitwork.foundry.designsystem.components.IconAction
 
 /** Every app, and one box that finds apps, recordings and the words spoken in them. All on the phone. */
 @Composable
-fun SearchScreen(container: AppContainer, onOpenRecording: (String) -> Unit, onAsk: () -> Unit, onBack: () -> Unit) {
+fun SearchScreen(container: AppContainer, onOpenRecording: (String, Long) -> Unit, onAsk: () -> Unit, onBack: () -> Unit) {
     LaunchedEffect(Unit) { container.apps.start() }
     val all by container.apps.all.collectAsStateWithLifecycle()
     val pins by container.apps.pins.collectAsStateWithLifecycle()
@@ -105,12 +105,12 @@ fun SearchScreen(container: AppContainer, onOpenRecording: (String) -> Unit, onA
             }
             val full: (androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> GridItemSpan) = { GridItemSpan(maxLineSpan) }
             items(titles, key = { "r-${it.id}" }, span = { full() }) { r ->
-                Column { HorizontalDivider(color = c.border3); Line(r.title, formatWhen(r.startedAtEpochMs), onClick = { onOpenRecording(r.id) }) }
+                Column { HorizontalDivider(color = c.border3); Line(r.title, formatWhen(r.startedAtEpochMs), onClick = { onOpenRecording(r.id, 0) }) }
             }
             items(hits, key = { "t-${it.recordingId}-${it.startMs}-${it.text.hashCode()}" }, span = { full() }) { h ->
                 Column {
                     HorizontalDivider(color = c.border3)
-                    Line("“${h.text}”", "${h.title} · ${RecordingService.formatElapsed(h.startMs)}", onClick = { onOpenRecording(h.recordingId) })
+                    Line("“${h.text}”", "${h.title} · ${RecordingService.formatElapsed(h.startMs)}", onClick = { onOpenRecording(h.recordingId, h.startMs) })
                 }
             }
             if (query.isNotBlank()) item(key = "ask", span = { full() }) {

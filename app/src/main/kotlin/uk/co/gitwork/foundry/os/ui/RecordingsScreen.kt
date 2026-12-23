@@ -1,5 +1,8 @@
 package uk.co.gitwork.foundry.os.ui
 
+import uk.co.gitwork.foundry.designsystem.components.IconAction
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,7 +78,8 @@ fun RecordingsScreen(container: AppContainer, onOpen: (String) -> Unit, onBack: 
     val rows = all.orEmpty().filter { filter.keeps(it) && (it.title.contains(query.trim(), true) || it.clientName?.contains(query.trim(), true) == true) }
 
     Column(Modifier.fillMaxSize()) {
-        FoundryTopBar("Recordings", onBack)
+        val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { it?.let(container::bringIn) }
+        FoundryTopBar("Recordings", onBack, actions = { IconAction(FoundryIcons.Plus, "Add an audio file", { pick.launch("audio/*") }) })
         if (all == null) { Skeleton(6, Modifier.padding(FoundrySpacing.md)); return@Column }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(FoundrySpacing.md), verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
             if (all!!.isEmpty()) item { Empty(FoundryIcons.Mic, "Nothing recorded yet", "Tap Record at the bottom. It works with no signal, and stays on this phone until you send it.") }

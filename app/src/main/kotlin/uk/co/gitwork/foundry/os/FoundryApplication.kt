@@ -1,6 +1,10 @@
 package uk.co.gitwork.foundry.os
 
 import android.app.Application
+import uk.co.gitwork.foundry.core.audio.ImportException
+import uk.co.gitwork.foundry.core.audio.AudioImporter
+import kotlinx.coroutines.Job
+import android.net.Uri
 import android.content.Intent
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -60,6 +64,10 @@ import androidx.work.ExistingWorkPolicy
 class AppContainer(private val app: Application, private val scope: CoroutineScope) {
     val database = FoundryDatabase.create(app)
     val captureEngine = CaptureEngine(app, database.recordings())
+    private val importer = AudioImporter(app, database.recordings(), { captureEngine.recordingsDir }, captureEngine::freeBytes)
+    /** Audio being brought in from another app, or why the last one couldn't be. */
+    val bringingIn = MutableStateFlow<BringingIn?>(null)
+    private var importing: Job? = null
     val secrets = SecretStore(app)
     val syncSettings = SyncSettings(app, secrets)
     /** "Sign in with Foundry". The redirect is this build's own scheme, so debug and release differ. */
@@ -83,6 +91,12 @@ class AppContainer(private val app: Application, private val scope: CoroutineSco
         api = ingestApi,
         filesRoot = app.filesDir,
         destinationName = { cachedName },
+        onProcessed = { id ->
+            // With push on, Foundry says so itself.
+            val rec = database.recordings().get(id)
+            val meeting = rec?.meetingId
+            if (meeting != null && !FoundryPush.isOn(app)) FoundryPush.showIfAway(app, FoundryPush.Message("meeting_ready", meeting, rec.title))
+        },
     )
     val deviceProfiler = AndroidDeviceProfiler(app)
 
@@ -114,6 +128,23 @@ class AppContainer(private val app: Application, private val scope: CoroutineSco
         dayFeed.clear()
         conversation.clear()
     }
+
+    /** Makes a recording of audio another app shared, one at a time, then does what's switched on for new recordings. */
+    fun bringIn(uri: Uri) {
+        if (importing?.isActive == true) return
+        bringingIn.value = BringingIn.Working(null)
+        importing = scope.launch {
+            bringingIn.value = try {
+                val id = importer.import(uri) { bringingIn.value = BringingIn.Working(it) }
+                onRecordingSaved(id)
+                BringingIn.Done(id)
+            } catch (e: ImportException) {
+                BringingIn.Failed(e.message!!)
+            }
+        }
+    }
+
+    fun cancelBringIn() { importing?.cancel(); bringingIn.value = null }
 
     /** A recording has ended (or was recovered after a crash): do what the person has switched on. */
     suspend fun onRecordingSaved(id: String) {
@@ -256,6 +287,12 @@ class AppContainer(private val app: Application, private val scope: CoroutineSco
     val foundryReady: Boolean get() = cachedFoundry && cachedEndpoint.isNotBlank()
 
     companion object { const val DEFAULT_DESTINATION_ID = "dev-ingest"; private val IN_FOUNDRY = setOf(SyncState.PROCESSING, SyncState.COMPLETED) }
+}
+
+sealed interface BringingIn {
+    data class Working(val done: Float?) : BringingIn
+    data class Done(val recordingId: String) : BringingIn
+    data class Failed(val why: String) : BringingIn
 }
 
 data class CaptureRequest(val mode: CaptureMode, val title: String? = null)

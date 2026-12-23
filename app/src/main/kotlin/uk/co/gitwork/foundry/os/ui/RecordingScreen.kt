@@ -37,6 +37,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 import kotlinx.coroutines.flow.map
@@ -67,7 +72,7 @@ import uk.co.gitwork.foundry.os.AppContainer
 import uk.co.gitwork.foundry.os.speech.SpeechPack
 
 @Composable
-fun RecordingScreen(container: AppContainer, id: String, onSettings: () -> Unit = {}, onOpenMeeting: (String) -> Unit = {}, onBack: () -> Unit) {
+fun RecordingScreen(container: AppContainer, id: String, at: Long = 0, onSettings: () -> Unit = {}, onOpenMeeting: (String) -> Unit = {}, onBack: () -> Unit) {
     val dao = container.database.recordings()
     val found by remember(id) { dao.observe(id).map { listOf(it) } }.collectAsStateWithLifecycle(null)
     val segments by remember(id) { dao.observeSegments(id) }.collectAsStateWithLifecycle(emptyList())
@@ -97,6 +102,7 @@ fun RecordingScreen(container: AppContainer, id: String, onSettings: () -> Unit 
     val names = remember(transcript) { SpeakerNames.read(transcript?.speakerNames) }
     val clips = remember(segments) { segments.filter { it.complete && it.bytes > 0 }.map { Clip(File(context.filesDir, it.relativePath), it.durationMs) } }
     val player = rememberPlayer(clips)
+    LaunchedEffect(player, player.totalMs) { if (at in 1 until player.totalMs && player.positionMs == 0L) player.seek(at) } // opened from words found in it
 
     SubScreen(r.mode.label, onBack, actions = {
         IconAction(FoundryIcons.Pencil, "Rename", { renaming = true })
@@ -159,6 +165,13 @@ private fun copy(context: Context, title: String, lines: List<TranscriptLineEnti
     if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show() // later Androids say so themselves
 }
 
+/** [text] with every [words] picked out. */
+internal fun marked(text: String, words: String, colour: Color): AnnotatedString = buildAnnotatedString {
+    append(text)
+    var i = if (words.isEmpty()) -1 else text.indexOf(words, ignoreCase = true)
+    while (i >= 0) { addStyle(SpanStyle(background = colour), i, i + words.length); i = text.indexOf(words, i + words.length, ignoreCase = true) }
+}
+
 /** A moment in the recording. Tapping it plays from there. */
 @Composable
 private fun PlayLine(atMs: Long, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onPlay: () -> Unit) {
@@ -187,14 +200,21 @@ private fun TranscriptCard(
         }
     }
     val ready = t?.state == TranscriptState.READY && lines.isNotEmpty()
+    var find by rememberSaveable { mutableStateOf("") }
+    val wanted = find.trim()
+    val shown = if (wanted.isEmpty()) runs else lines.filter { it.text.contains(wanted, ignoreCase = true) }.map { listOf(it) }
     WidgetCard(2, "Transcript", trailing = if (lines.isNotEmpty()) ({ Row { IconAction(FoundryIcons.Share, "Share transcript", onShare); IconAction(FoundryIcons.Copy, "Copy transcript", onCopy) } }) else null) {
         Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(FoundrySpacing.sm)) {
             TranscriptStatus(container, r, t, hasWords = lines.isNotEmpty())
-            runs.forEach { run ->
+            if (runs.size > 6 || find.isNotEmpty()) {
+                SearchField(find, { find = it }, "Find in this transcript")
+                if (wanted.isNotEmpty()) Text(if (shown.isEmpty()) "Nobody said “$wanted”." else "${shown.size} ${if (shown.size == 1) "place" else "places"}", style = FoundryType.caption, color = c.text3)
+            }
+            shown.forEach { run ->
                 val here = player.playing && player.positionMs in run.first().startMs..run.last().endMs
                 Column {
                     PlayLine(run[0].startMs, run[0].speaker?.let { SpeakerNames.label(it, names) } ?: "", FoundryIcons.Play) { player.playFrom(run[0].startMs) }
-                    SelectionContainer { Text(run.joinToString(" ") { it.text }, style = FoundryType.bodyMd, color = if (here) c.brand else c.text1) }
+                    SelectionContainer { Text(marked(run.joinToString(" ") { it.text }, wanted, c.brandSoft), style = FoundryType.bodyMd, color = if (here) c.brand else c.text1) }
                 }
             }
             if (ready && lines.any { it.speaker != null }) {

@@ -58,6 +58,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
+import uk.co.gitwork.foundry.designsystem.components.FoundryProgress
+import uk.co.gitwork.foundry.designsystem.components.IconAction
+import uk.co.gitwork.foundry.os.BringingIn
 import uk.co.gitwork.foundry.core.audio.CaptureStatus
 import uk.co.gitwork.foundry.core.audio.RecordingService
 import uk.co.gitwork.foundry.designsystem.FoundryIcons
@@ -104,9 +109,14 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
             MainActivity.ACTION_OPEN_SETTINGS -> go(Destination.SETTINGS.route)
             MainActivity.ACTION_OPEN_ASSISTANT -> go(Destination.ASSISTANT.route)
             MainActivity.ACTION_OPEN_AGENTS -> nav.navigate("agents")
-            else -> request?.removePrefix("${MainActivity.ACTION_OPEN_MEETING}:")?.takeIf { it != request }?.let { nav.navigate("meeting/$it") }
+            else -> if (request?.startsWith(MainActivity.ACTION_OPEN_RECORDING) == true) nav.navigate("recording/${request!!.substringAfter(':')}") else request?.removePrefix("${MainActivity.ACTION_OPEN_MEETING}:")?.takeIf { it != request }?.let { nav.navigate("meeting/$it") }
         }
         if (request != null) launchRequests.value = null
+    }
+
+    val incoming by container.bringingIn.collectAsStateWithLifecycle()
+    LaunchedEffect(incoming) {
+        (incoming as? BringingIn.Done)?.let { container.bringingIn.value = null; nav.navigate("recording/${it.recordingId}") }
     }
 
     Scaffold(
@@ -114,6 +124,7 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
         bottomBar = {
             Column {
                 AnimatedVisibility(active != null && route != Destination.CAPTURE.route) { active?.let { RecordingBar(it) { go(Destination.CAPTURE.route) } } }
+                incoming?.takeIf { it !is BringingIn.Done }?.let { IncomingBar(it, container::cancelBringIn) }
                 HorizontalDivider(color = c.border2)
                 NavigationBar(containerColor = c.surface0, tonalElevation = androidx.compose.ui.unit.Dp(0f)) {
                     Destination.entries.forEach { d ->
@@ -172,7 +183,7 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
                     ))
                 }
                 composable("search") {
-                    SearchScreen(container, onOpenRecording = { nav.navigate("recording/$it") }, onAsk = { go(Destination.ASSISTANT.route) }, onBack = { nav.popBackStack() })
+                    SearchScreen(container, onOpenRecording = { id, at -> nav.navigate("recording/$id" + if (at > 0) "?at=$at" else "") }, onAsk = { go(Destination.ASSISTANT.route) }, onBack = { nav.popBackStack() })
                 }
                 composable(Destination.CAPTURE.route) {
                     CaptureScreen(container, onOpenRecording = { nav.navigate("recording/$it") })
@@ -187,8 +198,8 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
                 composable("meeting/{id}") { entry ->
                     MeetingScreen(container, entry.arguments?.getString("id").orEmpty(), onOpenRecording = { nav.navigate("recording/$it") }, onBack = { nav.popBackStack() })
                 }
-                composable("recording/{id}") { entry ->
-                    RecordingScreen(container, entry.arguments?.getString("id").orEmpty(), onSettings = { go(Destination.SETTINGS.route) }, onOpenMeeting = { nav.navigate("meeting/$it") }, onBack = { nav.popBackStack() })
+                composable("recording/{id}?at={at}", listOf(navArgument("at") { type = NavType.LongType; defaultValue = 0L })) { entry ->
+                    RecordingScreen(container, entry.arguments?.getString("id").orEmpty(), at = entry.arguments?.getLong("at") ?: 0, onSettings = { go(Destination.SETTINGS.route) }, onOpenMeeting = { nav.navigate("meeting/$it") }, onBack = { nav.popBackStack() })
                 }
             }
         }
@@ -215,5 +226,20 @@ private fun RecordingBar(s: CaptureStatus.Active, onOpen: () -> Unit) {
         Text(if (s.paused) "Paused" else "Recording", style = FoundryType.bodyMdMedium, color = c.dangerText)
         Text(s.title, style = FoundryType.bodySm, color = c.text2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Text(RecordingService.formatElapsed(s.elapsedMs), style = FoundryType.timestamp, color = c.dangerText)
+    }
+}
+
+/** Audio shared from another app, on its way to being a recording. */
+@Composable
+internal fun IncomingBar(s: BringingIn, onClose: () -> Unit) {
+    val c = FoundryTheme.colors
+    val failed = s as? BringingIn.Failed
+    Column(Modifier.fillMaxWidth().background(if (failed != null) c.dangerSoft else c.surface0)) {
+        HorizontalDivider(color = c.border2)
+        Row(Modifier.padding(start = FoundrySpacing.md), verticalAlignment = Alignment.CenterVertically) {
+            Text(failed?.why ?: "Adding the audio you shared", style = FoundryType.bodySm, color = if (failed != null) c.dangerText else c.text1, modifier = Modifier.weight(1f))
+            IconAction(FoundryIcons.Close, if (failed != null) "Dismiss" else "Cancel", onClose)
+        }
+        if (failed == null) FoundryProgress((s as? BringingIn.Working)?.done)
     }
 }

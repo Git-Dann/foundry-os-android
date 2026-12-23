@@ -24,8 +24,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import uk.co.gitwork.foundry.core.audio.CaptureStatus
+import uk.co.gitwork.foundry.core.model.sync.SyncState
 import uk.co.gitwork.foundry.core.sync.SyncScheduler
 import uk.co.gitwork.foundry.os.FoundryApplication
+import uk.co.gitwork.foundry.os.FoundryPush
 import uk.co.gitwork.foundry.os.MainActivity
 
 /** The real models behind [Transcriber]. */
@@ -59,6 +61,11 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Coroutin
                 continue
             }
             if (finished) {
+                // Unless it's going to Foundry, whose notes are the better thing to be told about.
+                val rec = c.database.recordings().get(next.recordingId)
+                if (rec != null && (rec.localOnly || rec.syncState == SyncState.LOCAL) && c.database.transcripts().lines(rec.id).isNotEmpty()) {
+                    FoundryPush.showIfAway(applicationContext, FoundryPush.Message(FoundryPush.TRANSCRIPT_READY, rec.id, title))
+                }
                 // If the audio is already with Foundry, the words can follow it now.
                 c.database.outbox().makeDue(next.recordingId, System.currentTimeMillis())
                 val cfg = c.syncSettings.current()

@@ -30,11 +30,12 @@ class OutboxProcessorTest {
     private val api = FakeIngestApi()
     private lateinit var repo: OutboxRepository
     private lateinit var processor: OutboxProcessor
+    private val told = mutableListOf<String>()
 
     @Before fun setUp() = runTest {
         repo = OutboxRepository(outbox, recordings) { now }
         processor = OutboxProcessor(outbox, recordings, inbox, transcripts, api, tmp.root, { "Fake" },
-            Backoff(baseMs = 1_000, capMs = 10_000, maxAttempts = 3, random = Random(1)), pollIntervalMs = 500) { now }
+            Backoff(baseMs = 1_000, capMs = 10_000, maxAttempts = 3, random = Random(1)), pollIntervalMs = 500, onProcessed = { told += it }) { now }
         recordings.upsert(RecordingEntity("r1", "Note", CaptureMode.VOICE_NOTE, null, null, 0, 3_000, CaptureState.SAVED,
             SyncState.LOCAL, "wav", "pcm_s16le", 16_000, 1, 16, null, 0))
         repeat(3) { i ->
@@ -58,6 +59,8 @@ class OutboxProcessorTest {
         assertEquals(SyncState.COMPLETED, recordings.get("r1")!!.syncState)
         assertEquals(1, inbox.items.size)
         assertEquals("remote-r1", recordings.get("r1")!!.remoteId)
+        drain()
+        assertEquals("said once", listOf("r1"), told)
         assertEquals("it knows where its notes are", "m1", recordings.get("r1")!!.meetingId)
     }
 
