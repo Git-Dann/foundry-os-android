@@ -10,12 +10,15 @@ DEV_INGEST_TOKEN=t node tools/dev-ingest-server/server.mjs --port 8787 &
 DEV_INGEST_URL=http://127.0.0.1:8787 DEV_INGEST_TOKEN=t ./gradlew :core:sync:testDebugUnitTest
 ```
 
+Pictures of the screens: `FOUNDRY_SCREENS=/tmp/screens ./gradlew :app:testDebugUnitTest --tests '*ScreensTest*'`. Real speech models: [on-phone speech](../guides/on-phone-speech.md).
+
 | Suite | Tests | Covers |
 |---|---|---|
 | core:model | 15 | Sync transitions, backoff, routing policy invariants, capability gaps |
 | core:designsystem | 3 | AA contrast for painted pairs (light, dark), widget label |
 | core:audio | 5 | WAV header, crash repair, hashing, recovery on real Room |
 | core:sync | 11 (+1 env-gated) | Outbox state machine, resume, idempotency, give-up, auth, HTTP contract, real Room lifecycle, live server |
+| app | 41 (+3 env-gated) | Transcript bookkeeping on real Room, chunking, speaker linking, voice commands, downloads, app search, every main screen drawn |
 | dev server | 2 | Auth, resume, idempotency, hash verification, honest result |
 
 Failure scenarios from spec §33 covered so far: intermittent network, backend errors, invalid auth, process terminated mid-recording, missing files, duplicate uploads, failed sync. Not yet: real low battery, overheating, storage exhaustion on device, permission revoked mid-recording, multi-hour sessions, real device restart.

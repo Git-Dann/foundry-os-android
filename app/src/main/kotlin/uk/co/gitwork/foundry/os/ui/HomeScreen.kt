@@ -201,7 +201,11 @@ private fun Today(d: DayFeed.State.Loaded, view: DayView, now: Instant, recordin
     WidgetCard(1, if (view.tomorrow) "Tomorrow" else "Today", trailing = { if (d.offline) StatusBadge("As of ${formatWhen(d.fetchedAt)}", Tone.NEUTRAL) }, contentPadding = PaddingValues(0.dp)) {
         Column {
             if (view.events.isEmpty()) Text(
-                if (d.day.calendar == "connected") "Nothing left in your calendar today or tomorrow." else "Connect Google Calendar in Foundry on the web to see your meetings here.",
+                when (d.day.calendar) {
+                    "connected" -> "Nothing left in your calendar today or tomorrow."
+                    "not_connected" -> "Connect Google Calendar in Foundry on the web to see your meetings here."
+                    else -> "Foundry couldn't read your calendar just now. If it keeps happening, reconnect Google on the web."
+                },
                 style = FoundryType.bodySm, color = c.text3, modifier = Modifier.padding(FoundrySpacing.md),
             )
             view.events.take(5).forEachIndexed { i, item ->

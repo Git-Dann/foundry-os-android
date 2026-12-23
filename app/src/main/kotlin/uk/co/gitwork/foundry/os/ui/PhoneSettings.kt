@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -149,10 +151,17 @@ private fun FlowButtons(content: @Composable () -> Unit) = FlowRow(horizontalArr
 @Composable
 private fun rememberChooseHome(dedicated: DedicatedPhone): () -> Unit {
     val context = LocalContext.current
+    var asked by remember { mutableLongStateOf(0) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (!holds(context, RoleManager.ROLE_HOME)) dedicated.setLauncherMode(false)
+        when {
+            holds(context, RoleManager.ROLE_HOME) -> Unit
+            // Android stops asking after being told no twice, and answers at once without showing anything.
+            SystemClock.elapsedRealtime() - asked < 700 -> openSettings(context, Settings.ACTION_HOME_SETTINGS)
+            else -> dedicated.setLauncherMode(false)
+        }
     }
     return {
+        asked = SystemClock.elapsedRealtime()
         dedicated.setLauncherMode(true)
         val roles = context.getSystemService(RoleManager::class.java)
         runCatching { ask.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME)) }.onFailure { openSettings(context, Settings.ACTION_HOME_SETTINGS) }

@@ -2,18 +2,20 @@
 
 An AI-native operating environment for Gitwork Foundry, starting as a native Android app on a Pixel 8 Pro and built to grow into a launcher, a dedicated-device mode, a Foundry system image and purpose-built hardware.
 
-**Status:** foundations and the offline capture vertical slice are built and tested on the JVM. **It has not yet run on a phone.** See [implementation status](docs/status/implementation-status.md).
+**Status:** installed on a Pixel 8 Pro and updating itself. The newest parts (on-phone speech, home screen, voice assistant) are tested off-device only. See [implementation status](docs/status/implementation-status.md).
 
 **Try it on a phone:** see [docs/guides/phone-setup.md](docs/guides/phone-setup.md).
 
 ## What works today
 - Record on the device with no network: voice notes, meetings and other modes, with pause, bookmarks and a microphone foreground service.
 - Recordings are written in 60-second, hashed WAV segments and survive app kills and reboots.
+- [Transcripts made on the phone](docs/guides/on-phone-speech.md), with speakers, offline. A recording can be kept on the phone only.
+- [Foundry as the home screen and assistant](docs/guides/dedicated-phone.md): your day, tasks, recordings and apps, and hold the power button to talk.
 - Queue a recording; it uploads resumably and idempotently to an ingest endpoint, which verifies every segment.
 - The processing result lands in the Foundry inbox. Every state (on device, queued, uploading, processing, processed, failed, cancelled) is shown as it really is.
 - Foundry's design system (tokens, fonts, widget cards) generated from the Foundry web source.
 
-The only ingest endpoint today is the bundled **dev server**, which stores and verifies audio but does not transcribe. Foundry-side endpoints are proposed in [docs/api](docs/api/foundry-integration.md).
+Recordings sync to Foundry after signing in. The bundled **dev server** is for testing: it stores and verifies audio but does not transcribe.
 
 ## Build
 Requirements: JDK 21, Android SDK with platform 37.1, Node 22.

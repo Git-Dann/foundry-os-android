@@ -1,4 +1,4 @@
-# Threat model (v0.1)
+# Threat model (v0.2)
 
 Scope: Environment A app, capture, local storage, sync to an ingest endpoint. Remote execution and persistent memory get their own threat model before implementation (spec §23).
 
@@ -22,6 +22,10 @@ Device app sandbox ▸ Android Keystore ▸ network ▸ ingest endpoint ▸ proc
 | Information disclosure | Cleartext on LAN | Cleartext allowed in **debug builds only** for the dev server | — |
 | Denial of service | Storage exhaustion during long meeting | Refuse to start below 200 MB free; stop cleanly below 50 MB with audio kept | Warn earlier with projected time remaining |
 | Elevation | Covert recording | Microphone FGS starts only from a visible user action; ongoing notification with Stop; Android privacy indicator untouched; `START_NOT_STICKY` so capture never auto-restarts | — |
+| Elevation | Another app opens the assistant to use the microphone | Listens by itself only when Foundry is the phone's chosen assistant; always visible, never over the lock screen, stops when closed; audio stays in memory; refused while recording | Android's assist intent is public, so the opener can't be checked |
+| Elevation | Someone nearby says "yes" to a change | Approval needs a tap; speech is never accepted as one | — |
+| Tampering | Speech model swapped at the source | Exact version and SHA-256 pinned in the app; a mismatch is deleted | — |
+| Information disclosure | "Phone only" recording sent by mistake | Checked at queueing and again at sending; no server fallback for its transcript | A recording already sent can't be recalled |
 | Elevation | Untrusted content steering agents | Not applicable yet (no agents) | Enforced in host design (ADR-0008) |
 
 ## Credentials

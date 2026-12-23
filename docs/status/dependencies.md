@@ -21,7 +21,18 @@ Added 2026-12-08:
 | Library | Version | Why | Notes |
 |---|---|---|---|
 | org.unifiedpush.android:connector | 3.3.6 | Notifications without Google push | Pulls Tink 1.24 (plain Java crypto, no Play Services) to decrypt WebPush |
-| sherpa-onnx (GitHub release AAR) | 2.0.2 | On-phone transcription benchmark | Not on Maven; Gradle downloads it and checks a pinned SHA-256. arm64 only in release |
+| sherpa-onnx (GitHub release AAR) | 2.0.2 | On-phone speech. Apache-2.0 | Not on Maven; Gradle downloads it and checks a pinned SHA-256. arm64 only in release |
+
+Speech models, downloaded by the person and never bundled in the APK (2026-12-23):
+| Model | Licence | Source |
+|---|---|---|
+| Parakeet TDT 0.6b v2 (NVIDIA) | CC-BY-4.0 | sherpa-onnx's int8 export on Hugging Face |
+| Silero VAD | MIT | sherpa-onnx releases |
+| pyannote segmentation 3.0 | MIT | sherpa-onnx's export on Hugging Face |
+| NeMo TitaNet small (NVIDIA) | CC-BY-4.0 | sherpa-onnx releases |
+| Supertonic 2 (Supertone) | Model: OpenRAIL-M (carries use restrictions). Code: MIT | sherpa-onnx's int8 export on Hugging Face |
+
+CC-BY-4.0 asks for attribution: this table is it. Work Manager testing and Compose UI testing (Apache-2.0) were added for tests only.
 
 No Google Play Services, Firebase, analytics or crash-reporting SDKs (ADR-0002). Dev server: Node built-ins only.
 

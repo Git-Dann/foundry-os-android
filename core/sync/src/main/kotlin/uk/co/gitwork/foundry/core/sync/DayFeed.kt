@@ -24,7 +24,7 @@ import kotlinx.serialization.json.Json
 @Serializable data class DayTask(val id: String, val title: String, val client: String? = null, val dueDate: String? = null, val url: String? = null)
 @Serializable data class DayActionItem(val id: String, val title: String, val meetingId: String, val meetingTitle: String = "", val dueDate: String? = null)
 @Serializable data class OsDay(
-    /** "connected", or "not_connected" when Foundry can't see the person's calendar. */
+    /** "connected", "not_connected", or "unavailable": connected, but Foundry couldn't read it just now. */
     val calendar: String = "connected",
     val events: List<DayEvent> = emptyList(),
     /** The person's own open tasks: overdue, then due in the next week. */
