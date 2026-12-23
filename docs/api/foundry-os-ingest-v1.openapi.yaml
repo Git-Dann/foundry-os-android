@@ -70,11 +70,46 @@ paths:
                 language: { type: string, example: en }
                 segments: { type: array, items: { type: object, required: [start, end, text], properties: { start: { type: number, description: Seconds }, end: { type: number }, text: { type: string } } } }
                 turns: { type: array, items: { type: object, required: [start, end, speaker], properties: { start: { type: number }, end: { type: number }, speaker: { type: string } } } }
+                names: { type: object, description: "Voices already named on the phone: the turns' speaker to a name.", additionalProperties: { type: string, maxLength: 60 } }
       responses:
         '200': { description: Stored }
         '409': { description: Already transcribed or being transcribed }
         '422': { description: No words in it }
         '404': { $ref: '#/components/responses/Error' }
+  /api/os/v1/uploads/{uploadId}:
+    patch:
+      summary: Rename your recording, or say who its speakers are
+      parameters: [ { name: uploadId, in: path, required: true, schema: { type: string } } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, minProperties: 1, properties: { title: { type: string, minLength: 1, maxLength: 200 }, speakers: { type: object, description: "SPEAKER_00 to a name; empty puts the number back", additionalProperties: { type: string, maxLength: 60 } } } } } }
+      responses:
+        '200': { description: Changed }
+        '409': { description: No transcript to name anyone in yet }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      summary: Delete your recording for good, with its audio, transcript and notes
+      description: Already gone is still 200, with deleted false.
+      parameters: [ { name: uploadId, in: path, required: true, schema: { type: string } } ]
+      responses:
+        '200': { description: Deleted, content: { application/json: { schema: { type: object, properties: { deleted: { type: boolean } } } } } }
+  /api/os/v1/uploads/{uploadId}/client:
+    put:
+      summary: File your recording under a client, or under none
+      parameters: [ { name: uploadId, in: path, required: true, schema: { type: string } } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [clientId], properties: { clientId: { type: string, nullable: true } } } } }
+      responses:
+        '200': { description: Filed }
+        '403': { description: Not a client you can open }
+        '409': { description: Upload not complete yet. Try again later. }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/os/v1/clients:
+    get:
+      summary: The clients you can file a recording under
+      responses:
+        '200': { description: 'clients: [{ id, name }]' }
   /api/os/v1/today:
     get:
       summary: The person's meetings, dated tasks and open action items, for the home screen

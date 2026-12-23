@@ -46,6 +46,10 @@ interface RecordingDao {
     @Query("UPDATE audio_segments SET uploaded = 1 WHERE recordingId = :id AND segmentIndex = :index")
     suspend fun markSegmentUploaded(id: String, index: Int)
 
+    /** As if it had never been sent. Its client stays, to be told again if it is. */
+    @Query("UPDATE recordings SET remoteId = NULL, meetingId = NULL, syncState = 'LOCAL', clientSent = (clientId IS NULL), updatedAtEpochMs = :now WHERE id = :id")
+    suspend fun clearRemote(id: String, now: Long)
+
     @Query("UPDATE audio_segments SET uploaded = 0 WHERE recordingId = :id")
     suspend fun resetUploaded(id: String)
 
@@ -54,6 +58,30 @@ interface RecordingDao {
 
     @Query("UPDATE recordings SET localOnly = :localOnly, updatedAtEpochMs = :now WHERE id = :id")
     suspend fun setLocalOnly(id: String, localOnly: Boolean, now: Long)
+
+    @Query("UPDATE recordings SET clientId = :clientId, clientName = :clientName, clientSent = 0, clientError = NULL, updatedAtEpochMs = :now WHERE id = :id")
+    suspend fun setClient(id: String, clientId: String?, clientName: String?, now: Long)
+
+    /** Only if it is still [clientId]: a choice made while the last one was being sent is left to send. */
+    @Query("UPDATE recordings SET clientSent = 1, clientError = :error WHERE id = :id AND clientId IS :clientId")
+    suspend fun markClientSent(id: String, clientId: String?, error: String?)
+
+    /** Already with Foundry, but it hasn't been told where to file them. */
+    @Query("SELECT * FROM recordings WHERE clientSent = 0 AND localOnly = 0 AND syncState IN ('PROCESSING','COMPLETED')")
+    suspend fun toFile(): List<RecordingEntity>
+
+    @Query("UPDATE recordings SET meetingId = :meetingId WHERE remoteId = :remoteId AND meetingId IS NOT :meetingId")
+    suspend fun setMeeting(remoteId: String, meetingId: String)
+
+    /** What Foundry now has for a recording, so a change made on the web shows here. A choice still to be sent wins. */
+    @Query("UPDATE recordings SET meetingId = :meetingId, title = :title, clientId = :clientId, clientName = :clientName, clientError = NULL WHERE remoteId = :remoteId AND clientSent = 1 AND syncState = 'COMPLETED'")
+    suspend fun matchFoundry(remoteId: String, meetingId: String, title: String, clientId: String?, clientName: String?)
+
+    @Query("SELECT * FROM recordings WHERE remoteId = :remoteId LIMIT 1")
+    suspend fun byRemoteId(remoteId: String): RecordingEntity?
+
+    @Query("UPDATE recordings SET title = :title, updatedAtEpochMs = :now WHERE id = :id")
+    suspend fun setTitle(id: String, title: String, now: Long)
 
     @Query("DELETE FROM recordings WHERE id = :id")
     suspend fun delete(id: String)
@@ -78,6 +106,12 @@ interface OutboxDao {
     @Query("SELECT * FROM outbox WHERE subjectId = :subjectId AND type = :type ORDER BY createdAtEpochMs DESC LIMIT 1")
     suspend fun latestFor(subjectId: String, type: String): OutboxEntity?
 
+    @Query("SELECT * FROM outbox WHERE state = 'FAILED' AND lastError LIKE :pattern")
+    suspend fun failedWith(pattern: String): List<OutboxEntity>
+
+    @Query("DELETE FROM outbox WHERE subjectId = :subjectId")
+    suspend fun deleteFor(subjectId: String)
+
     /** Something changed (a transcript is ready): try this one again straight away. */
     @Query("UPDATE outbox SET nextAttemptAtEpochMs = :now WHERE subjectId = :subjectId AND state IN ('QUEUED','UPLOADING','PROCESSING')")
     suspend fun makeDue(subjectId: String, now: Long)
@@ -96,6 +130,12 @@ interface InboxDao {
 
     @Query("SELECT COUNT(*) FROM inbox WHERE read = 0")
     fun observeUnread(): Flow<Int>
+
+    @Query("UPDATE inbox SET read = 1 WHERE sourceRecordingId = :recordingId")
+    suspend fun markReadFor(recordingId: String)
+
+    @Query("DELETE FROM inbox WHERE sourceRecordingId = :recordingId")
+    suspend fun deleteFor(recordingId: String)
 
     @Query("UPDATE inbox SET read = 1 WHERE id = :id")
     suspend fun markRead(id: String)
@@ -132,8 +172,15 @@ abstract class TranscriptDao {
     @Query("DELETE FROM transcript_lines WHERE recordingId = :id")
     abstract suspend fun deleteLines(id: String)
 
-    @Query("UPDATE transcripts SET sent = 1 WHERE recordingId = :id")
-    abstract suspend fun markSent(id: String)
+    @Query("UPDATE transcripts SET sent = 0, taken = 0 WHERE recordingId = :id")
+    abstract suspend fun markUnsent(id: String)
+
+    /** [taken]: Foundry's transcript is now this one, rather than one it had already. */
+    @Query("UPDATE transcripts SET sent = 1, taken = :taken WHERE recordingId = :id")
+    abstract suspend fun markSent(id: String, taken: Boolean)
+
+    @Query("UPDATE transcripts SET speakerNames = :names WHERE recordingId = :id")
+    abstract suspend fun setSpeakerNames(id: String, names: String?)
 
     /** Text and progress together, so a killed worker never repeats or skips a line. */
     @Transaction

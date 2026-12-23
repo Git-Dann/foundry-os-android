@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -25,6 +25,9 @@ import uk.co.gitwork.foundry.designsystem.tokens.FoundryRadius
 import uk.co.gitwork.foundry.designsystem.tokens.FoundrySize
 import uk.co.gitwork.foundry.designsystem.tokens.FoundrySpacing
 import uk.co.gitwork.foundry.designsystem.tokens.FoundryType
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
 
 /**
  * The Foundry widget card: `widget-card` + `widget-header` from DESIGN.md.
@@ -43,13 +46,15 @@ fun WidgetCard(
 ) {
     val c = FoundryTheme.colors
     val shape = RoundedCornerShape(FoundryRadius.lg)
+    val source = remember { MutableInteractionSource() }
     Column(
         modifier
+            .pressScale(source, 0.985f)
             .fillMaxWidth()
             .clip(shape)
             .background(c.surface0)
             .border(1.dp1(), c.border2, shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            .then(if (onClick != null) Modifier.clickable(source, LocalIndication.current, onClick = onClick) else Modifier),
     ) {
         WidgetHeader(number, title, trailing)
         HorizontalDivider(thickness = 1.dp1(), color = c.border2)
@@ -61,7 +66,7 @@ fun WidgetCard(
 fun WidgetHeader(number: Int, title: String, trailing: (@Composable () -> Unit)? = null) {
     val c = FoundryTheme.colors
     Row(
-        Modifier.fillMaxWidth().height(FoundrySize.widgetHeader).padding(horizontal = FoundrySpacing.md),
+        Modifier.fillMaxWidth().heightIn(min = FoundrySize.widgetHeader).padding(horizontal = FoundrySpacing.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -69,14 +74,14 @@ fun WidgetHeader(number: Int, title: String, trailing: (@Composable () -> Unit)?
             text = widgetLabel(number, title),
             style = FoundryType.widgetHeader,
             color = c.text4,
-            modifier = Modifier.semantics { heading() },
+            modifier = Modifier.weight(1f, fill = false).semantics { heading() },
         )
         trailing?.invoke()
     }
 }
 
-/** `01 // WIDGET NAME`. Exposed for tests and for non-Compose renderers. */
+/** `01 // WIDGET NAME`. Exposed for tests and for non-Compose renderers. Nought means no number. */
 fun widgetLabel(number: Int, title: String): String =
-    "${number.toString().padStart(2, '0')} // ${title.uppercase()}"
+    if (number <= 0) title.uppercase() else "${number.toString().padStart(2, '0')} // ${title.uppercase()}"
 
 internal fun Int.dp1() = androidx.compose.ui.unit.Dp(this.toFloat())

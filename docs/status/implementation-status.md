@@ -51,7 +51,9 @@ Built and unit-tested; not yet run on a device or against a deployed Foundry (ba
 
 | Item | Status | Evidence |
 |---|---|---|
-| Sign in with Foundry (OAuth PKCE, refresh, revoke) | Built | `FoundryAuth.kt`, `FoundryAuthTest` (RFC 7636 vector) |
+| Sign in with Foundry (OAuth PKCE, refresh, revoke); a Foundry outage never signs out | Built | `FoundryAuth.kt`, `FoundryAuthTest` |
+| Tasks (tick off, with Undo) and Calendar (a fortnight) screens | Rendered; tasks tested against a real Foundry | `PlanScreens.kt`, `ScreensTest`, `RealFoundryTest` |
+| Sending survives dropped calls, lost answers and signing in again | Tested off-device against a real Foundry | `Outbox.kt`, `OutboxProcessorTest`, `RealFoundryTest` |
 | Meetings from Foundry: summary, decisions, action items (tick off), people, dates, follow-ups, open questions, transcript with speakers | Built | `MeetingScreen.kt`, `InboxScreen.kt`, `OsApi.kt` |
 | Assistant chat with approve/decline and phone actions | Built | `AssistantScreen.kt` |
 | Memory (view, add, forget) | Built | Settings → Assistant |
@@ -83,3 +85,17 @@ Tested off-device only. "Rendered" means the real screen was drawn in Robolectri
 | Voice assistant on the power button | Built, panel rendered; microphone and power button untested | `AssistActivity.kt`, `Conversation.kt`, `ScreensTest` |
 | Spoken answers | Built; real voice tested on x86 (transcribed back word for word) | `VoiceOutput.kt`, `RealSpeechTest` |
 | Kiosk that allows pinned apps | Built, untested on a device | `DedicatedPhone.kt` |
+
+## Easier to use (2026-12-23)
+| Item | Status | Evidence |
+|---|---|---|
+| Back at the top of every sub-screen, icons, motion | Built, rendered | `TopBar.kt`, `Motion.kt`, `ScreensTest` |
+| Says why there's no transcript, with the button that helps | Built | `TranscriptNotice.kt`, `TranscriptNoticeTest` |
+| Player: seek, 15 s back and forward, up to 2× speed, tap a line or a bookmark to hear it | Built; **sound untested on a device** | `Player.kt`, `TranscriptNoticeTest` |
+| All recordings: search, filters, slide to delete | Built, rendered | `RecordingsScreen.kt`, `ScreensTest` |
+| Rename and delete, here and in Foundry | Verified against a real Foundry run locally | `RealFoundryTest`, `ScreensTest` |
+| Name the speakers, here and in Foundry | Verified against a real Foundry run locally | `RealFoundryTest`, `OutboxProcessorTest`, `RenameDialogTest` |
+| File under a client, before or after sending | Verified against a real Foundry run locally | `RealFoundryTest`, `OutboxProcessorTest` |
+| Record, and be reminded you're recording, from any screen | Built, rendered | `FoundryRoot.kt`, `ScreensTest` |
+
+Filing, renaming and deleting in Foundry need its §449 routes, and naming speakers its §452 ones. Against an older Foundry the phone says so, and changes nothing.

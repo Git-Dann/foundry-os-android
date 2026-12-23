@@ -37,6 +37,15 @@ data class RecordingEntity(
     val updatedAtEpochMs: Long,
     /** Never leaves the phone. Enforced by the outbox, both when queuing and when sending. */
     @ColumnInfo(defaultValue = "0") val localOnly: Boolean = false,
+    /** The Foundry client it's filed under, if any. [clientName] is only for showing. */
+    val clientId: String? = null,
+    val clientName: String? = null,
+    /** Foundry knows where it's filed (or there has been nothing to tell it). */
+    @ColumnInfo(defaultValue = "1") val clientSent: Boolean = true,
+    /** Why Foundry wouldn't file it there. */
+    val clientError: String? = null,
+    /** The meeting Foundry made of it, where its notes are. */
+    val meetingId: String? = null,
 )
 
 @Entity(
@@ -125,6 +134,10 @@ data class TranscriptEntity(
     /** Foundry has it (or no longer needs it). */
     val sent: Boolean,
     val updatedAtEpochMs: Long,
+    /** Who each speaker is, as [SpeakerNames] writes it. */
+    val speakerNames: String? = null,
+    /** Foundry's transcript is this one, so its speakers are the same people. Not so if it had already made its own. */
+    @ColumnInfo(defaultValue = "0") val taken: Boolean = false,
 )
 
 @Entity(

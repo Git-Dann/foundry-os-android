@@ -68,16 +68,21 @@ import uk.co.gitwork.foundry.designsystem.tokens.FoundrySpacing
 import uk.co.gitwork.foundry.designsystem.tokens.FoundryType
 import uk.co.gitwork.foundry.os.AppContainer
 import uk.co.gitwork.foundry.os.CaptureRequest
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import uk.co.gitwork.foundry.designsystem.FoundryIcons
+import uk.co.gitwork.foundry.designsystem.components.Appear
 
 class HomeActions(
     val openCapture: () -> Unit, val record: (CaptureRequest) -> Unit, val talk: () -> Unit, val search: () -> Unit,
-    val openRecording: (String) -> Unit, val openMeeting: (String) -> Unit, val inbox: () -> Unit, val agents: () -> Unit, val settings: () -> Unit,
+    val openRecording: (String) -> Unit, val openMeeting: (String) -> Unit, val inbox: () -> Unit, val agents: () -> Unit, val settings: () -> Unit, val recordings: () -> Unit = {},
+    val tasks: () -> Unit = {}, val calendar: () -> Unit = {},
 )
 
 /**
  * The phone's front page (spec §18): the time, talk and record, today, what needs you, then recent
  * work, with your apps along the bottom when Foundry is the home screen. Every line is real data;
- * a card with nothing to say isn't shown.
+ * a card with nothing to say isn't shown, but for tasks, which is also the way to the rest of them.
  */
 @Composable
 fun HomeScreen(container: AppContainer, launcher: Boolean, go: HomeActions) {
@@ -92,15 +97,18 @@ fun HomeScreen(container: AppContainer, launcher: Boolean, go: HomeActions) {
     val c = FoundryTheme.colors
     val hours24 = DateFormat.is24HourFormat(LocalContext.current)
     var hosts by remember { mutableStateOf<List<AgentHost>>(emptyList()) }
+    var signIn by remember { mutableStateOf(false) }
     val now by produceState(Instant.now()) {
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { value = Instant.now(); delay(60_000 - System.currentTimeMillis() % 60_000) } }
     }
     LaunchedEffect(Unit) {
         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             container.refreshSyncConfigCache()
+            signIn = container.needsSignIn
             while (container.foundryReady) {
                 container.dayFeed.refresh()
                 runCatching { container.agentApi.hosts() }.onSuccess { hosts = it }
+                signIn = container.needsSignIn
                 delay(5 * 60_000)
             }
         }
@@ -118,32 +126,33 @@ fun HomeScreen(container: AppContainer, launcher: Boolean, go: HomeActions) {
             item(key = "do") {
                 Row(horizontalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
                     val big = Modifier.weight(1f).heightIn(min = 56.dp)
-                    FoundryButton("Talk", go.talk, big, variant = ButtonVariant.PRIMARY)
-                    FoundryButton(if (active != null) "● ${RecordingService.formatElapsed(active.elapsedMs)}" else "Record", go.openCapture, big,
-                        variant = if (active != null) ButtonVariant.DANGER else ButtonVariant.SECONDARY)
+                    FoundryButton("Talk", go.talk, big, variant = ButtonVariant.PRIMARY, icon = FoundryIcons.Spark)
+                    FoundryButton(if (active != null) RecordingService.formatElapsed(active.elapsedMs) else "Record", if (active != null) go.openCapture else ({ go.record(CaptureRequest(CaptureMode.VOICE_NOTE)) }), big,
+                        variant = if (active != null) ButtonVariant.DANGER else ButtonVariant.SECONDARY, icon = if (active != null) FoundryIcons.Stop else FoundryIcons.Mic)
                 }
             }
             item(key = "search") { SearchButton(if (launcher) "Search apps and recordings" else "Search recordings and apps", go.search) }
 
             day?.let { d ->
                 val view = DayView.of(d.day, now, ZoneId.systemDefault(), hours24)
-                item(key = "today") { Today(d, view, now, recording = active != null, go) }
-                if (view.tasks.isNotEmpty()) item(key = "tasks") { Tasks(d.day, view) }
+                item(key = "today") { Appear(0) { Today(d, view, now, recording = active != null, go) } }
+                item(key = "tasks") { Appear(1) { Tasks(d.day, view, go.tasks) } }
                 if (d.day.actionItems.isNotEmpty()) item(key = "actions") {
-                    ActionItems(d.day, go.openMeeting) { id -> scope.launch { runCatching { container.osApi.setDone(id, true) }.onSuccess { container.dayFeed.refresh(force = true) } } }
+                    Appear(2) { ActionItems(d.day, go.openMeeting) { id -> scope.launch { runCatching { container.osApi.setDone(id, true) }.onSuccess { container.dayFeed.refresh(force = true) } } } }
                 }
             }
 
             val failed = recordings.count { it.syncState == SyncState.FAILED }
             val online = hosts.count { it.online }
             val needs = listOfNotNull(
+                if (signIn) Need("Sign in to Foundry again. Recordings wait here until you do.", Tone.WARNING, "Sign in", go.settings) else null,
                 chat.pending?.let { Need("Approve: ${it.summary}", Tone.WARNING, "Waiting", go.talk) },
                 if (failed > 0) Need(plural(failed, "recording") + " didn't sync", Tone.DANGER, "Failed") { recordings.first { it.syncState == SyncState.FAILED }.let { go.openRecording(it.id) } } else null,
                 if (unread > 0) Need(plural(unread, "new result") + " in your inbox", Tone.INFO, "New", go.inbox) else null,
                 if (hosts.isNotEmpty()) Need(if (online > 0) "Agents: ${plural(online, "machine")} ready" else "Agents: no machine online", if (online > 0) Tone.SUCCESS else Tone.NEUTRAL, if (online > 0) "Online" else "Offline", go.agents) else null,
             )
             if (needs.isNotEmpty()) item(key = "needs") {
-                WidgetCard(4, "Needs you", contentPadding = PaddingValues(0.dp)) {
+                WidgetCard(0, "Needs you", contentPadding = PaddingValues(0.dp)) {
                     Column { needs.forEachIndexed { i, n -> if (i > 0) HorizontalDivider(color = c.border3); Line(n.text, null, { StatusBadge(n.badge, n.tone) }, n.open) } }
                 }
             }
@@ -151,7 +160,7 @@ fun HomeScreen(container: AppContainer, launcher: Boolean, go: HomeActions) {
             item(key = "setup") { SetupCard(container, go.settings) }
 
             item(key = "recent") {
-                WidgetCard(6, "Recent recordings", contentPadding = PaddingValues(0.dp)) {
+                Appear(3) { WidgetCard(0, "Recent recordings", contentPadding = PaddingValues(0.dp), trailing = { if (recordings.isNotEmpty()) FoundryButton("See all", go.recordings, variant = ButtonVariant.TERTIARY) }) {
                     Column {
                         if (recordings.isEmpty()) Text("Nothing yet. Your recordings appear here, with where each one is up to.",
                             style = FoundryType.bodySm, color = c.text3, modifier = Modifier.padding(FoundrySpacing.md))
@@ -160,7 +169,7 @@ fun HomeScreen(container: AppContainer, launcher: Boolean, go: HomeActions) {
                             RecordingRow(r, byRecording[r.id]) { go.openRecording(r.id) }
                         }
                     }
-                }
+                } }
             }
         }
         if (launcher) Dock(container, go.search)
@@ -189,16 +198,24 @@ fun SearchButton(label: String, onClick: () -> Unit) {
     val shape = RoundedCornerShape(6.dp)
     Box(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).background(c.surface0, shape).border(1.dp, c.border1, shape)
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = FoundrySpacing.sm),
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = FoundrySpacing.sm, vertical = FoundrySpacing.xs),
         contentAlignment = Alignment.CenterStart,
-    ) { Text(label, style = FoundryType.bodySm, color = c.text4) }
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
+            Icon(FoundryIcons.Search, null, Modifier.size(18.dp), c.text4)
+            Text(label, style = FoundryType.bodySm, color = c.text4)
+        }
+    }
 }
 
 @Composable
 private fun Today(d: DayFeed.State.Loaded, view: DayView, now: Instant, recording: Boolean, go: HomeActions) {
     val c = FoundryTheme.colors
     val context = LocalContext.current
-    WidgetCard(1, if (view.tomorrow) "Tomorrow" else "Today", trailing = { if (d.offline) StatusBadge("As of ${formatWhen(d.fetchedAt)}", Tone.NEUTRAL) }, contentPadding = PaddingValues(0.dp)) {
+    WidgetCard(0, if (view.tomorrow) "Tomorrow" else "Today", trailing = {
+        if (d.offline) StatusBadge("As of ${formatWhen(d.fetchedAt)}", Tone.NEUTRAL)
+        else if (d.day.calendar == "connected") FoundryButton("Calendar", go.calendar, variant = ButtonVariant.TERTIARY)
+    }, contentPadding = PaddingValues(0.dp)) {
         Column {
             if (view.events.isEmpty()) Text(
                 when (d.day.calendar) {
@@ -233,15 +250,19 @@ private fun startsWithin(item: DayView.Item, now: Instant, minutes: Long): Boole
     runCatching { java.time.OffsetDateTime.parse(item.event.start).toInstant() <= now.plusSeconds(minutes * 60) }.getOrDefault(false)
 
 @Composable
-private fun Tasks(day: OsDay, view: DayView) {
+private fun Tasks(day: OsDay, view: DayView, onAll: () -> Unit) {
     val c = FoundryTheme.colors
-    val context = LocalContext.current
-    WidgetCard(2, "Your tasks", trailing = { if (day.overdue > 0) StatusBadge("${day.overdue} overdue", Tone.DANGER) }, contentPadding = PaddingValues(0.dp)) {
+    WidgetCard(0, "Your tasks", trailing = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (day.overdue > 0) StatusBadge("${day.overdue} overdue", Tone.DANGER)
+            FoundryButton("See all", onAll, variant = ButtonVariant.TERTIARY)
+        }
+    }, contentPadding = PaddingValues(0.dp)) {
         Column {
+            if (view.tasks.isEmpty()) Text("Nothing due in the next week.", style = FoundryType.bodySm, color = c.text3, modifier = Modifier.padding(FoundrySpacing.md))
             view.tasks.take(5).forEachIndexed { i, t ->
                 if (i > 0) HorizontalDivider(color = c.border3)
-                val open = t.task.url?.takeIf { it.startsWith("https://") }?.let { url -> { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }; Unit } }
-                Line(t.task.title, t.task.client, { Text(t.due, style = FoundryType.timestamp, color = if (t.late) c.dangerText else c.text4) }, open)
+                Line(t.task.title, t.task.client, { Text(t.due, style = FoundryType.timestamp, color = if (t.late) c.dangerText else c.text4) }, onAll)
             }
         }
     }
@@ -250,7 +271,7 @@ private fun Tasks(day: OsDay, view: DayView) {
 @Composable
 private fun ActionItems(day: OsDay, onOpen: (String) -> Unit, onDone: (String) -> Unit) {
     val c = FoundryTheme.colors
-    WidgetCard(3, "From your recordings", contentPadding = PaddingValues(0.dp)) {
+    WidgetCard(0, "From your recordings", contentPadding = PaddingValues(0.dp)) {
         Column {
             day.actionItems.take(4).forEachIndexed { i, a ->
                 if (i > 0) HorizontalDivider(color = c.border3)
@@ -283,9 +304,10 @@ fun RecordingRow(r: RecordingEntity, transcript: TranscriptEntity?, onClick: () 
         TranscriptState.READY -> " · Transcript"
         TranscriptState.RUNNING -> " · Transcribing ${percent(transcript, r)}%"
         TranscriptState.QUEUED -> " · Transcript queued"
-        TranscriptState.FAILED, null -> ""
+        TranscriptState.FAILED -> " · Transcript failed"
+        null -> ""
     }
-    Line(r.title, "${RecordingService.formatElapsed(r.durationMs)} · ${formatWhen(r.startedAtEpochMs)}$words", {
+    Line(r.title, "${RecordingService.formatElapsed(r.durationMs)} · ${formatWhen(r.startedAtEpochMs)}${r.clientName?.let { " · $it" } ?: words}", {
         when {
             r.captureState.name == "RECOVERED" && r.syncState == SyncState.LOCAL -> StatusBadge("Recovered", Tone.WARNING)
             r.localOnly -> StatusBadge("Phone only", Tone.NEUTRAL)

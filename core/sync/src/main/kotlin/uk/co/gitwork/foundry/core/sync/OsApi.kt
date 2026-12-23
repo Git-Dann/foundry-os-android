@@ -5,6 +5,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -18,14 +20,19 @@ import okhttp3.RequestBody.Companion.toRequestBody
 
 @Serializable data class OsMeetingSummary(
     val id: String, val title: String, val startedAt: String? = null, val durationMs: Long? = null,
-    val status: String, val summary: String? = null,
+    val status: String, val summary: String? = null, val client: OsClient? = null,
+    val osUpload: OsUploadRef? = null,
 )
+/** The upload it was made from, which is how a phone recognises its own recording. */
+@Serializable data class OsUploadRef(val id: String)
+@Serializable data class OsClient(val id: String, val name: String)
+@Serializable data class OsClients(val clients: List<OsClient> = emptyList())
 @Serializable data class OsMeetingList(val meetings: List<OsMeetingSummary> = emptyList())
 @Serializable data class OsActionItem(
     val id: String, val title: String? = null, val text: String, val owner: String? = null,
     val dueDate: String? = null, val done: Boolean = false,
 )
-@Serializable data class OsTranscriptLine(val speaker: String, val text: String, val startTime: Double = 0.0)
+@Serializable data class OsTranscriptLine(val speaker: String, val text: String, val startTime: Double = 0.0, val voice: String? = null)
 @Serializable data class OsPerson(val name: String, val speakerLabel: String? = null, val role: String? = null, val evidence: String = "")
 @Serializable data class OsDate(val date: String? = null, val text: String, val what: String = "")
 @Serializable data class OsText(val text: String)
@@ -38,7 +45,19 @@ import okhttp3.RequestBody.Companion.toRequestBody
     val status: String, val summary: String? = null, val decisions: List<String>? = null,
     val analysis: OsAnalysis? = null, val transcriptData: List<OsTranscriptLine>? = null,
     val summaryError: String? = null, val actionItems: List<OsActionItem> = emptyList(),
+    val client: OsClient? = null, val osUpload: OsUploadRef? = null,
 )
+
+/** One of the person's own open tasks. [status] is Foundry's column: BACKLOG, TODO, DOING, IN_REVIEW. */
+@Serializable data class OsTask(
+    val id: String, val title: String, val client: String? = null, val status: String = "TODO", val priority: String? = null,
+    val blocked: Boolean = false, val dueDate: String? = null, val url: String? = null,
+)
+/** [more]: there are others beyond these, which Foundry on the web shows. */
+@Serializable data class OsTasks(val tasks: List<OsTask> = emptyList(), val more: Boolean = false)
+/** [was]: where it came from, so Undo can put it back there. */
+@Serializable data class OsTaskMoved(val id: String, val status: String, val was: String)
+@Serializable private data class StatusBody(val status: String)
 
 @Serializable data class ChatTurn(val role: String, val text: String)
 @Serializable data class PendingAction(val id: String, val tool: String, val summary: String, val expiresAt: String)
@@ -60,6 +79,14 @@ import okhttp3.RequestBody.Companion.toRequestBody
 @Serializable private data class TextBody(val text: String)
 @Serializable private data class NameBody(val name: String)
 
+internal fun clientBody(clientId: String?): String =
+    kotlinx.serialization.json.JsonObject(mapOf("clientId" to kotlinx.serialization.json.JsonPrimitive(clientId))).toString()
+
+internal fun speakersBody(names: Map<String, String>): String =
+    buildJsonObject { put("speakers", buildJsonObject { names.forEach { (voice, name) -> put(voice, name) } }) }.toString()
+internal fun titleBody(title: String): String =
+    kotlinx.serialization.json.JsonObject(mapOf("title" to kotlinx.serialization.json.JsonPrimitive(title))).toString()
+
 class OsApi(
     private val baseUrl: () -> String,
     private val token: () -> String?,
@@ -72,6 +99,12 @@ class OsApi(
 
     suspend fun meetings(): List<OsMeetingSummary> = send("GET", url("meetings")) { json.decodeFromString(OsMeetingList.serializer(), it).meetings }
     suspend fun meeting(id: String): OsMeeting = send("GET", url("meetings", id)) { json.decodeFromString(OsMeeting.serializer(), it) }
+    /** The clients this person can file a recording under. 404 on an older Foundry. */
+    suspend fun clients(): List<OsClient> = send("GET", url("clients")) { json.decodeFromString(OsClients.serializer(), it).clients }
+    suspend fun fileMeeting(id: String, clientId: String?) = send("PATCH", url("meetings", id), clientBody(clientId)) { }
+    suspend fun renameMeeting(id: String, title: String) = send("PATCH", url("meetings", id), titleBody(title)) { }
+    suspend fun nameSpeakers(id: String, names: Map<String, String>) = send("PATCH", url("meetings", id), speakersBody(names)) { }
+    suspend fun deleteMeeting(id: String) = send("DELETE", url("meetings", id)) { }
     suspend fun setDone(itemId: String, done: Boolean) =
         send("PATCH", url("action-items", itemId), json.encodeToString(DoneBody.serializer(), DoneBody(done))) { }
 
@@ -85,6 +118,13 @@ class OsApi(
 
     /** Today's meetings, the person's tasks and open action items, for the home screen. 404 on an older Foundry. */
     suspend fun today(): OsDay = send("GET", url("today")) { json.decodeFromString(OsDay.serializer(), it) }
+
+    /** Every open task of the person's own, soonest due first. 404 on an older Foundry. */
+    suspend fun tasks(): OsTasks = send("GET", url("tasks")) { json.decodeFromString(OsTasks.serializer(), it) }
+    suspend fun moveTask(id: String, status: String): OsTaskMoved =
+        send("PATCH", url("tasks", id), json.encodeToString(StatusBody.serializer(), StatusBody(status))) { json.decodeFromString(OsTaskMoved.serializer(), it) }
+    /** The person's calendar for the next fortnight; only the calendar half of [OsDay] is filled in. */
+    suspend fun calendar(): OsDay = send("GET", url("calendar")) { json.decodeFromString(OsDay.serializer(), it) }
 
     suspend fun memories(): List<Memory> = send("GET", url("memories")) { json.decodeFromString(Memories.serializer(), it).memories }
     suspend fun addMemory(text: String): Memory =
@@ -114,7 +154,7 @@ class OsApi(
         client.newCall(b.build()).execute().use { res ->
             val text = res.body.string()
             if (!res.isSuccessful) throw IngestHttpException(res.code, errorOf(text))
-            parse(text)
+            try { parse(text) } catch (_: IllegalArgumentException) { throw java.io.IOException("Foundry's answer couldn't be read") }
         }
     }
 

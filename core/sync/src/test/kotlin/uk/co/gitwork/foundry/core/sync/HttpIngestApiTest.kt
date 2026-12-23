@@ -52,4 +52,28 @@ class HttpIngestApiTest {
             assertTrue(e.message!!.contains("Hash mismatch"))
         }
     }
+
+    @Test fun `filing, renaming and deleting say what they mean`() = runTest {
+        repeat(3) { server.enqueue(MockResponse.Builder().code(200).body("{}").build()) }
+        for (there in listOf(true, false)) server.enqueue(MockResponse.Builder().code(200).body("""{"deleted":$there}""").build())
+        api.fileUnder("u1", "c1"); api.fileUnder("u1", null); api.rename("u1", "Kick-\"off\"")
+        assertEquals(true, api.delete("u1"))
+        assertEquals("not there isn't the same as deleted", false, api.delete("u1"))
+        fun next() = server.takeRequest().let { "${it.method} ${it.url.encodedPath} ${it.body?.utf8().orEmpty()}".trim() }
+        assertEquals("PUT /api/os/v1/uploads/u1/client {\"clientId\":\"c1\"}", next())
+        assertEquals("no client is said out loud, not left out", "PUT /api/os/v1/uploads/u1/client {\"clientId\":null}", next())
+        assertEquals("PATCH /api/os/v1/uploads/u1 {\"title\":\"Kick-\\\"off\\\"\"}", next())
+        assertEquals("DELETE /api/os/v1/uploads/u1", next())
+    }
+
+    @Test fun `names go only when there are some`() = runTest {
+        repeat(3) { server.enqueue(MockResponse.Builder().code(200).body("{}").build()) }
+        api.submitTranscript("u1", TranscriptDto("en", emptyList(), emptyList()))
+        api.submitTranscript("u1", TranscriptDto("en", emptyList(), emptyList(), mapOf("SPEAKER_00" to "Sam")))
+        api.nameSpeakers("u1", mapOf("SPEAKER_00" to "", "SPEAKER_01" to "Alex"))
+        fun next() = server.takeRequest().body!!.utf8()
+        assertEquals("""{"language":"en","segments":[],"turns":[]}""", next())
+        assertEquals("""{"language":"en","segments":[],"turns":[],"names":{"SPEAKER_00":"Sam"}}""", next())
+        assertEquals("""{"speakers":{"SPEAKER_00":"","SPEAKER_01":"Alex"}}""", next())
+    }
 }

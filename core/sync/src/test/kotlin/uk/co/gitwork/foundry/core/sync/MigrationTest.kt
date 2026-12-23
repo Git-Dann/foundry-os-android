@@ -7,12 +7,14 @@ import java.io.File
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.json.JSONObject
 import uk.co.gitwork.foundry.core.database.FoundryDatabase
+import uk.co.gitwork.foundry.core.database.SpeakerNames
 import uk.co.gitwork.foundry.core.database.TranscriptEntity
 import uk.co.gitwork.foundry.core.database.TranscriptLineEntity
 import uk.co.gitwork.foundry.core.database.TranscriptState
@@ -50,11 +52,18 @@ class MigrationTest {
         val r = db.recordings().get("r1")!!
         assertEquals("Kick-off", r.title)
         assertFalse("existing recordings keep syncing as they did", r.localOnly)
+        assertTrue("and there is no filing to do for them", r.clientSent && db.recordings().toFile().isEmpty())
+        db.recordings().setClient("r1", null, null, 2)
+        db.recordings().markClientSent("r1", null, null)
+        assertTrue("null matches null in the database too", db.recordings().get("r1")!!.clientSent)
 
         val t = db.transcripts()
         t.save(TranscriptEntity("r1", TranscriptState.RUNNING, 2_000, 10, 1, null, false, 1),
             listOf(TranscriptLineEntity("r1", 0, 0, 2_000, null, "We saved 50% on hosting.")))
         assertEquals("r1", t.next()!!.recordingId)
+        t.setSpeakerNames("r1", SpeakerNames.write(mapOf(2 to " Sam: \n", 1 to "")))
+        t.markSent("r1", taken = true)
+        t.get("r1")!!.let { assertTrue(it.sent && it.taken); assertEquals(mapOf(2 to "Sam"), SpeakerNames.read(it.speakerNames)) }
         assertEquals(1, t.search("%50\\%%").size)
         assertEquals("an escaped % is a character, not a wildcard", 0, t.search("%5\\%%").size)
         db.recordings().delete("r1")

@@ -16,6 +16,13 @@ import uk.co.gitwork.foundry.designsystem.tokens.FoundryRadius
 import uk.co.gitwork.foundry.designsystem.tokens.FoundrySize
 import uk.co.gitwork.foundry.designsystem.tokens.FoundrySpacing
 import uk.co.gitwork.foundry.designsystem.tokens.FoundryType
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 
 /** Mirrors `app-button-*` variants in globals.css. */
 enum class ButtonVariant { PRIMARY, SECONDARY, TERTIARY, DANGER }
@@ -32,7 +39,9 @@ fun FoundryButton(
     modifier: Modifier = Modifier,
     variant: ButtonVariant = ButtonVariant.SECONDARY,
     enabled: Boolean = true,
+    icon: ImageVector? = null,
 ) {
+    val source = remember { MutableInteractionSource() }
     val c = FoundryTheme.colors
     val (container, content, border) = when (variant) {
         ButtonVariant.PRIMARY -> Triple(c.brand, c.onBrand, null)
@@ -43,7 +52,9 @@ fun FoundryButton(
     Button(
         onClick = onClick,
         enabled = enabled,
+        interactionSource = source,
         modifier = modifier
+            .pressScale(source)
             .heightIn(min = FoundrySize.minTouchTarget)
             .defaultMinSize(minWidth = FoundrySize.minTouchTarget),
         shape = RoundedCornerShape(FoundryRadius.md),
@@ -57,6 +68,8 @@ fun FoundryButton(
         contentPadding = PaddingValues(horizontal = FoundrySpacing.md, vertical = FoundrySpacing.xs),
         elevation = null,
     ) {
+        // The words say it all, so the icon is silent.
+        if (icon != null) Icon(icon, null, Modifier.padding(end = FoundrySpacing.xs).size(18.dp))
         Text(text, style = FoundryType.buttonMd)
     }
 }

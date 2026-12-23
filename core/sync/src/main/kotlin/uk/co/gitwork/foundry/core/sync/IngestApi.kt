@@ -19,11 +19,18 @@ interface IngestApi {
     suspend fun job(jobId: String): JobStatus
     /** The transcript this phone made, so the destination needn't. 409 when it already has one. */
     suspend fun submitTranscript(uploadId: String, transcript: TranscriptDto)
+    /** Files an upload under a client, or under none. 409 until the upload is complete, 403 if they can't use that client. */
+    suspend fun fileUnder(uploadId: String, clientId: String?)
+    suspend fun rename(uploadId: String, title: String)
+    /** Says who the voices in its transcript are. An empty name puts the number back. */
+    suspend fun nameSpeakers(uploadId: String, names: Map<String, String>)
+    /** Deletes it at the destination for good. False when this account has no such upload; 404 is a destination that can't delete yet. */
+    suspend fun delete(uploadId: String): Boolean
 }
 
 /** Times in seconds, as the ingest contract has them. */
 @Serializable
-data class TranscriptDto(val language: String, val segments: List<TextSpanDto>, val turns: List<SpeakerSpanDto>)
+data class TranscriptDto(val language: String, val segments: List<TextSpanDto>, val turns: List<SpeakerSpanDto>, val names: Map<String, String>? = null)
 
 @Serializable
 data class TextSpanDto(val start: Double, val end: Double, val text: String)
@@ -93,6 +100,7 @@ data class ProcessingResult(
     val transcript: String? = null,
     val actionItems: List<String> = emptyList(),
     val notes: List<String> = emptyList(),
+    val meetingId: String? = null,
 )
 
 /** Thrown for HTTP responses. [retryable] separates transient faults from permanent ones. */

@@ -45,6 +45,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="${applicationId}" android:path="/oauth/callback" />
             </intent-filter>
+            <!-- "Share" a voice note or audio file from any app: it becomes a recording here. -->
+            <intent-filter android:label="@string/share_target">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/ogg" />
+            </intent-filter>
         </activity>
 
         <!-- The phone's assistant, once chosen in Android's default apps: opens over the current app. -->

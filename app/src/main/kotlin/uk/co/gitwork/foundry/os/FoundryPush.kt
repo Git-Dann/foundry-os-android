@@ -1,5 +1,6 @@
 package uk.co.gitwork.foundry.os
 
+import android.app.ActivityManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -67,6 +68,7 @@ object FoundryPush {
         }
         val (title, action) = when (m.type) {
             "approval_needed" -> "A machine is waiting for your OK" to MainActivity.ACTION_OPEN_AGENTS
+            TRANSCRIPT_READY -> "Transcript ready" to MainActivity.ACTION_OPEN_RECORDING
             else -> "Meeting notes are ready" to MainActivity.ACTION_OPEN_MEETING
         }
         val open = PendingIntent.getActivity(
@@ -84,6 +86,14 @@ object FoundryPush {
         runCatching { NotificationManagerCompat.from(context).notify(m.id.hashCode(), n) } // no permission: silently skipped
     }
 
+    /** For news from the phone itself. Someone already looking at the app doesn't need telling. */
+    fun showIfAway(context: Context, m: Message) {
+        val me = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState)
+        if (me.importance > ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) show(context, m)
+    }
+
+    /** Only ever made here: [parse] doesn't take it from a server. */
+    const val TRANSCRIPT_READY = "transcript_ready"
     private const val CHANNEL = "foundry-updates"
 }
 

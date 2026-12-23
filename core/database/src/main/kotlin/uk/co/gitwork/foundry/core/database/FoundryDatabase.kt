@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(
     entities = [RecordingEntity::class, AudioSegmentEntity::class, BookmarkEntity::class, OutboxEntity::class, InboxEntity::class,
         TranscriptEntity::class, TranscriptLineEntity::class],
-    version = 2,
+    version = 4,
     exportSchema = true,
 )
 abstract class FoundryDatabase : RoomDatabase() {
@@ -31,7 +31,7 @@ abstract class FoundryDatabase : RoomDatabase() {
         fun create(context: Context): FoundryDatabase =
             Room.databaseBuilder(context, FoundryDatabase::class.java, "foundry.db").addMigrations(*MIGRATIONS).build()
 
-        val MIGRATIONS: Array<Migration> = arrayOf(Migration1To2)
+        val MIGRATIONS: Array<Migration> = arrayOf(Migration1To2, Migration2To3, Migration3To4)
     }
 }
 
@@ -50,5 +50,24 @@ internal object Migration1To2 : Migration(1, 2) {
                 "`endMs` INTEGER NOT NULL, `speaker` INTEGER, `text` TEXT NOT NULL, PRIMARY KEY(`recordingId`, `lineIndex`), " +
                 "FOREIGN KEY(`recordingId`) REFERENCES `recordings`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         )
+    }
+}
+
+/** Which client a recording is filed under, and the notes Foundry made of it. Adds only. */
+internal object Migration2To3 : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `recordings` ADD COLUMN `clientId` TEXT")
+        db.execSQL("ALTER TABLE `recordings` ADD COLUMN `clientName` TEXT")
+        db.execSQL("ALTER TABLE `recordings` ADD COLUMN `clientSent` INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE `recordings` ADD COLUMN `clientError` TEXT")
+        db.execSQL("ALTER TABLE `recordings` ADD COLUMN `meetingId` TEXT")
+    }
+}
+
+/** Names for speakers. */
+internal object Migration3To4 : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `transcripts` ADD COLUMN `speakerNames` TEXT")
+        db.execSQL("ALTER TABLE `transcripts` ADD COLUMN `taken` INTEGER NOT NULL DEFAULT 0")
     }
 }

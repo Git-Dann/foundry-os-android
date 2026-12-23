@@ -12,6 +12,7 @@ The `os` scope reaches `/api/os/v1/*` only. It cannot call Foundry's MCP or any 
 |---|---|---|
 | Ingest | `POST uploads`, `PUT uploads/{id}/segments/{n}`, `POST uploads/{id}/complete`, `GET jobs/{id}` (see `foundry-os-ingest-v1.openapi.yaml`) | `HttpIngestApi` |
 | Meetings | `GET meetings`, `GET meetings/{id}`, `PATCH action-items/{id}` | `OsApi` |
+| Your recordings | `GET clients`, `PUT uploads/{id}/client` or `PATCH meetings/{id}` `{clientId, title}`, `PATCH uploads/{id}` `{title}`, `DELETE uploads/{id}`, `DELETE meetings/{id}` | `HttpIngestApi`, `OsApi` |
 | Assistant | `POST assistant`, `POST assistant/actions/{id}`, `GET briefing` | `OsApi` |
 | Memory | `GET/POST memories`, `DELETE memories/{id}` | `OsApi` |
 | Agents | `POST/GET agent/hosts`, `DELETE agent/hosts/{id}`, sessions and approvals per `foundry-os-agent-v1.md` | `AgentApi`, `OsApi` |
@@ -19,7 +20,7 @@ The `os` scope reaches `/api/os/v1/*` only. It cannot call Foundry's MCP or any 
 Parsing is lenient: unknown fields are ignored, so Foundry can add fields within v1.
 
 ## What happens on Foundry
-1. Segments land in Foundry's upload store. A recording becomes a private `Meeting` (source `FOUNDRY_OS`), visible only to the person who recorded it.
+1. Segments land in Foundry's upload store. A recording becomes a private `Meeting` (source `FOUNDRY_OS`), visible only to the person who recorded it, until they file it under a client. Then everyone who can open that client in Portal can read it; the client can't unless someone shares it.
 2. A worker container (no database credentials, no AI key) claims the upload, transcribes with whisper.cpp and splits speakers with pyannote, then sends the transcript back.
 3. Foundry's assistant extracts summary, decisions, action items with due dates, people, dates, follow-ups and open questions, using the workspace's own Anthropic key.
 4. Audio is deleted after 30 days. Transcripts and notes stay.

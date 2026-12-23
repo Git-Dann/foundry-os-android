@@ -25,7 +25,9 @@ Material 3 is only an implementation layer: its colour scheme and type scale are
 | `RecordControl` (round, becomes square when recording) | Universal record affordance. **Breaks the "full radius only for dots" rule on purpose.** | Needs decision |
 | Sync-state vocabulary: On device / Queued / Uploading / Processing / Processed / Failed / Cancelled | Spec §09 requires distinct, honest states | Provisional |
 | Motion durations 120 / 200 / 320 ms | No motion tokens exist in DESIGN.md | Provisional |
-| Mono bottom-nav marks (`01`–`04`) instead of icons | Extends the widget-number signature; avoids importing a generic icon set before Foundry picks one | Provisional, likely replaced by Foundry icons |
+| Icons: Heroicons outline, solid for play, pause and stop (`FoundryIcons`) | The set Foundry's web app uses | Replaced the `01`–`05` marks in the bottom bar |
+| Motion (`Motion.kt`): cards rise in, buttons give under a finger, sub-screens slide in and back out, the record button changes shape | Asked for. Uses the durations above | None of it runs when Android's "Remove animations" is on |
+| `FoundryTopBar` | Back is always in the same place, at the top, whatever the scroll | New |
 
 ## Drift found in the Foundry source (not fixed here)
 1. **Typefaces:** `DESIGN.md` overview names Geist + Lora; its own type table and `globals.css` use Inter + DM Serif Display. Android uses the code. Suggest updating the DESIGN.md overview.
@@ -37,7 +39,8 @@ Material 3 is only an implementation layer: its colour scheme and type scale are
 - Widget headers are semantic headings; record control exposes role, label and state.
 - Text uses `sp` and scales with system font size; layouts scroll rather than clip.
 - Contrast: Foundry's text ramp on canvas passes AA (`#64748B` on `#FAFAF9` is about 4.6:1). `stone #94A3B8` fails AA for body text and is not used for text here, matching foundry-ios's finding.
-- Not yet done: TalkBack walkthrough on a device, automated contrast tests, reduced-motion handling (no animations exist yet to reduce).
+- Android's "Remove animations" switches ours off too. Sliding a recording away also has a TalkBack action.
+- Not yet done: TalkBack walkthrough on a device.
 
 ## Not yet designed
 Sound and haptics language beyond a single long-press haptic on record; agent and intelligence-state visuals; empty/error illustrations; launcher home; round-display layouts.

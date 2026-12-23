@@ -3,6 +3,7 @@ package uk.co.gitwork.foundry.core.sync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import okhttp3.ConnectionPool
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -52,6 +53,21 @@ class HttpIngestApi(
     override suspend fun submitTranscript(uploadId: String, transcript: TranscriptDto) =
         call(post(url("uploads", uploadId, "transcript"), json.encodeToString(TranscriptDto.serializer(), transcript)), slowClient) { }
 
+    // Built by hand: this Json leaves nulls out, and here null means "no client".
+    override suspend fun fileUnder(uploadId: String, clientId: String?) =
+        call(authed(url("uploads", uploadId, "client")).put(clientBody(clientId).toRequestBody(jsonType)).build()) { }
+
+    override suspend fun rename(uploadId: String, title: String) =
+        call(authed(url("uploads", uploadId)).patch(titleBody(title).toRequestBody(jsonType)).build()) { }
+
+    override suspend fun nameSpeakers(uploadId: String, names: Map<String, String>) =
+        call(authed(url("uploads", uploadId)).patch(speakersBody(names).toRequestBody(jsonType)).build()) { }
+
+    override suspend fun delete(uploadId: String): Boolean =
+        call(authed(url("uploads", uploadId)).delete().build()) { json.decodeFromString(Deleted.serializer(), it).deleted }
+
+    @kotlinx.serialization.Serializable private data class Deleted(val deleted: Boolean)
+
     private fun url(vararg segments: String): HttpUrl {
         val b = baseUrl().trimEnd('/').toHttpUrl().newBuilder().addPathSegments("api/os/v1")
         segments.forEach { b.addPathSegment(it) }
@@ -70,7 +86,8 @@ class HttpIngestApi(
         http.newCall(signed).execute().use { res: Response ->
             val body = res.body.string()
             if (!res.isSuccessful) throw IngestHttpException(res.code, errorMessage(body))
-            parse(body)
+            // A proxy or captive portal can answer 200 with a page of its own: as good as unreachable.
+            try { parse(body) } catch (_: IllegalArgumentException) { throw java.io.IOException("Foundry's answer couldn't be read") }
         }
     }
 
@@ -84,6 +101,9 @@ class HttpIngestApi(
             .writeTimeout(60, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false) // retries are the outbox's job, with backoff
+            // Servers hang up on a quiet connection (Node after 5 seconds). With no retry, reusing one would
+            // tell someone they're offline when they aren't, so let go of it first.
+            .connectionPool(ConnectionPool(5, 3, TimeUnit.SECONDS))
             .build()
     }
 }

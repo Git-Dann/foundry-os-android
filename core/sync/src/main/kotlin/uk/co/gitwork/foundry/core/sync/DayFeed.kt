@@ -83,13 +83,20 @@ data class DayView(val events: List<Item>, val tomorrow: Boolean, val tasks: Lis
     data class Task(val task: DayTask, val due: String, val late: Boolean)
 
     companion object {
-        fun of(day: OsDay, now: Instant, zone: ZoneId, hours24: Boolean = true): DayView {
+        // All-day events carry a plain date, and Google's end date is the day after the last one.
+        private fun date(s: String): LocalDate? = runCatching { LocalDate.parse(s) }.getOrNull()
+        private fun instant(s: String): Instant? = runCatching { OffsetDateTime.parse(s).toInstant() }.getOrNull()
+
+        /** The days ahead that have something in them, today first. */
+        fun agenda(day: OsDay, now: Instant, zone: ZoneId, hours24: Boolean = true, days: Int = 14): List<Pair<LocalDate, List<Item>>> {
+            val today = now.atZone(zone).toLocalDate()
+            return (0L until days).map { today.plusDays(it) }.map { d -> d to eventsOn(day, d, now, zone, hours24) }.filter { it.second.isNotEmpty() }
+        }
+
+        private fun eventsOn(day: OsDay, d: LocalDate, now: Instant, zone: ZoneId, hours24: Boolean): List<Item> {
             val clock = DateTimeFormatter.ofPattern(if (hours24) "HH:mm" else "h:mm a", Locale.UK)
             val today = now.atZone(zone).toLocalDate()
-            // All-day events carry a plain date, and Google's end date is the day after the last one.
-            fun date(s: String): LocalDate? = runCatching { LocalDate.parse(s) }.getOrNull()
-            fun instant(s: String): Instant? = runCatching { OffsetDateTime.parse(s).toInstant() }.getOrNull()
-            fun on(d: LocalDate): List<Pair<Instant, Item>> = day.events.mapNotNull { e ->
+            return day.events.mapNotNull { e ->
                 if (e.allDay) {
                     val from = date(e.start) ?: return@mapNotNull null
                     val until = date(e.end)?.takeIf { it > from } ?: from.plusDays(1)
@@ -102,9 +109,13 @@ data class DayView(val events: List<Item>, val tomorrow: Boolean, val tasks: Lis
                     if (until <= now || (local.toLocalDate() != d && !(d == today && from < now))) null
                     else from to Item(e, clock.format(local), from <= now)
                 }
-            }.sortedBy { it.first }
-            val left = on(today)
-            val tomorrow = if (left.isEmpty()) on(today.plusDays(1)) else emptyList()
+            }.sortedBy { it.first }.map { it.second }
+        }
+
+        fun of(day: OsDay, now: Instant, zone: ZoneId, hours24: Boolean = true): DayView {
+            val today = now.atZone(zone).toLocalDate()
+            val left = eventsOn(day, today, now, zone, hours24)
+            val tomorrow = if (left.isEmpty()) eventsOn(day, today.plusDays(1), now, zone, hours24) else emptyList()
             val tasks = day.tasks.map { t ->
                 val due = t.dueDate?.take(10)?.let(::date)
                 Task(t, when {
@@ -115,7 +126,7 @@ data class DayView(val events: List<Item>, val tomorrow: Boolean, val tasks: Lis
                     else -> due.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }.take(3) + " ${due.dayOfMonth}"
                 }, due != null && due < today)
             }
-            return DayView((left.ifEmpty { tomorrow }).map { it.second }, left.isEmpty() && tomorrow.isNotEmpty(), tasks)
+            return DayView(left.ifEmpty { tomorrow }, left.isEmpty() && tomorrow.isNotEmpty(), tasks)
         }
     }
 }

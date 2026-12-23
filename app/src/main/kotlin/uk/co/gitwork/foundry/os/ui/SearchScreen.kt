@@ -63,10 +63,12 @@ import uk.co.gitwork.foundry.os.AppContainer
 import uk.co.gitwork.foundry.os.launcher.AppEntry
 import uk.co.gitwork.foundry.os.launcher.AppSearch
 import uk.co.gitwork.foundry.os.launcher.Apps
+import uk.co.gitwork.foundry.designsystem.FoundryIcons
+import uk.co.gitwork.foundry.designsystem.components.IconAction
 
 /** Every app, and one box that finds apps, recordings and the words spoken in them. All on the phone. */
 @Composable
-fun SearchScreen(container: AppContainer, onOpenRecording: (String) -> Unit, onAsk: () -> Unit, onBack: () -> Unit) {
+fun SearchScreen(container: AppContainer, onOpenRecording: (String, Long) -> Unit, onAsk: () -> Unit, onBack: () -> Unit) {
     LaunchedEffect(Unit) { container.apps.start() }
     val all by container.apps.all.collectAsStateWithLifecycle()
     val pins by container.apps.pins.collectAsStateWithLifecycle()
@@ -85,30 +87,34 @@ fun SearchScreen(container: AppContainer, onOpenRecording: (String) -> Unit, onA
     LaunchedEffect(Unit) { focus.requestFocus() }
 
     Column(Modifier.fillMaxSize().imePadding()) {
+        Row(Modifier.padding(end = FoundrySpacing.sm, top = FoundrySpacing.xs, bottom = FoundrySpacing.xs), verticalAlignment = Alignment.CenterVertically) {
+        IconAction(FoundryIcons.Back, "Back", onBack, tint = c.text1)
         OutlinedTextField(
-            query, { query = it }, Modifier.fillMaxWidth().padding(FoundrySpacing.sm).focusRequester(focus).semantics { contentDescription = "Search" },
+            query, { query = it }, Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = "Search" },
             placeholder = { Text("Apps, recordings, words you said", style = FoundryType.bodySm, color = c.text4) },
-            singleLine = true, textStyle = FoundryType.bodyMd, shape = RoundedCornerShape(6.dp),
+            singleLine = true, textStyle = FoundryType.bodyMd, shape = RoundedCornerShape(8.dp),
+            trailingIcon = if (query.isEmpty()) null else ({ IconAction(FoundryIcons.Close, "Clear", { query = "" }) }),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go, autoCorrectEnabled = false),
             keyboardActions = KeyboardActions(onGo = { if (query.isNotBlank()) { val first = apps.firstOrNull(); if (first != null) open(first) else ask() } }),
             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.brand, unfocusedBorderColor = c.border1, focusedContainerColor = c.surface0, unfocusedContainerColor = c.surface0),
         )
+        }
         LazyVerticalGrid(GridCells.Adaptive(84.dp), Modifier.weight(1f), contentPadding = PaddingValues(FoundrySpacing.sm)) {
             items(if (query.isBlank()) apps else apps.take(8), key = { it.key }) { app ->
                 AppIcon(container.apps, app, app.key in pinned, Modifier.fillMaxWidth()) { open(app) }
             }
             val full: (androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> GridItemSpan) = { GridItemSpan(maxLineSpan) }
             items(titles, key = { "r-${it.id}" }, span = { full() }) { r ->
-                Column { HorizontalDivider(color = c.border3); Line(r.title, formatWhen(r.startedAtEpochMs), onClick = { onOpenRecording(r.id) }) }
+                Column { HorizontalDivider(color = c.border3); Line(r.title, formatWhen(r.startedAtEpochMs), onClick = { onOpenRecording(r.id, 0) }) }
             }
             items(hits, key = { "t-${it.recordingId}-${it.startMs}-${it.text.hashCode()}" }, span = { full() }) { h ->
                 Column {
                     HorizontalDivider(color = c.border3)
-                    Line("“${h.text}”", "${h.title} · ${RecordingService.formatElapsed(h.startMs)}", onClick = { onOpenRecording(h.recordingId) })
+                    Line("“${h.text}”", "${h.title} · ${RecordingService.formatElapsed(h.startMs)}", onClick = { onOpenRecording(h.recordingId, h.startMs) })
                 }
             }
             if (query.isNotBlank()) item(key = "ask", span = { full() }) {
-                Row(Modifier.padding(vertical = FoundrySpacing.xs)) { FoundryButton("Ask Foundry “${query.trim().take(40)}”", ::ask, variant = ButtonVariant.TERTIARY) }
+                Row(Modifier.padding(vertical = FoundrySpacing.xs)) { FoundryButton("Ask Foundry “${query.trim().take(40)}”", ::ask, variant = ButtonVariant.TERTIARY, icon = FoundryIcons.Spark) }
             }
         }
     }
@@ -129,7 +135,7 @@ fun Dock(container: AppContainer, onAll: () -> Unit) {
         HorizontalDivider(color = c.border2)
         Row(Modifier.fillMaxWidth().padding(horizontal = FoundrySpacing.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
             shown.forEach { app -> AppIcon(container.apps, app, true, Modifier.weight(1f), label = false) { container.apps.open(app) } }
-            FoundryButton("Apps", onAll, variant = ButtonVariant.TERTIARY)
+            IconAction(FoundryIcons.Apps, "All apps", onAll, tint = c.text2)
         }
     }
 }

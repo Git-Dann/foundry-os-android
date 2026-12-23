@@ -21,6 +21,7 @@ Added 2026-12-08:
 | Library | Version | Why | Notes |
 |---|---|---|---|
 | org.unifiedpush.android:connector | 3.3.6 | Notifications without Google push | Pulls Tink 1.24 (plain Java crypto, no Play Services) to decrypt WebPush |
+| Heroicons (paths copied into `FoundryIcons.kt`) | 2.x | Icons. MIT | No library added |
 | sherpa-onnx (GitHub release AAR) | 2.0.2 | On-phone speech. Apache-2.0 | Not on Maven; Gradle downloads it and checks a pinned SHA-256. arm64 only in release |
 
 Speech models, downloaded by the person and never bundled in the APK (2026-12-23):

@@ -32,6 +32,16 @@ class DayFeedTest {
         assertFalse(v.tomorrow)
     }
 
+    @Test fun `the days ahead, leaving out empty ones and what's over`() {
+        val day = OsDay(events = listOf(
+            event("over", "2026-12-23T09:00:00Z", "2026-12-23T10:00:00Z"), event("tonight", "2026-12-23T19:00:00Z", "2026-12-23T20:00:00Z"),
+            event("break", "2026-12-25", "2026-12-27", allDay = true), event("call", "2026-12-26T09:00:00Z", "2026-12-26T10:00:00Z"),
+            event("next month", "2027-01-20T09:00:00Z", "2027-01-20T10:00:00Z"),
+        ))
+        val days = DayView.agenda(day, Instant.parse("2026-12-23T18:00:00Z"), london)
+        assertEquals(listOf("2026-12-23" to listOf("tonight"), "2026-12-25" to listOf("break"), "2026-12-26" to listOf("break", "call")), days.map { (d, e) -> "$d" to e.map { it.event.id } })
+    }
+
     @Test fun `when today is done it looks at tomorrow`() {
         val day = OsDay(events = listOf(event("a", "2026-12-23T09:00:00Z", "2026-12-23T10:00:00Z"), event("b", "2026-12-24T09:00:00Z", "2026-12-24T10:00:00Z")))
         val v = DayView.of(day, Instant.parse("2026-12-23T18:00:00Z"), london)
