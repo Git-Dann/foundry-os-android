@@ -59,7 +59,10 @@ import uk.co.gitwork.foundry.core.database.TranscriptState
 import uk.co.gitwork.foundry.core.model.capture.CaptureMode
 import uk.co.gitwork.foundry.core.model.capture.CaptureState
 import uk.co.gitwork.foundry.core.model.sync.SyncState
+import uk.co.gitwork.foundry.core.model.sync.Backoff
 import uk.co.gitwork.foundry.core.sync.IngestHttpException
+import uk.co.gitwork.foundry.core.sync.OsClient
+import uk.co.gitwork.foundry.core.sync.OutboxProcessor
 import uk.co.gitwork.foundry.core.sync.SecretStore
 import uk.co.gitwork.foundry.designsystem.FoundryTheme
 import uk.co.gitwork.foundry.os.ui.InboxScreen
@@ -101,18 +104,7 @@ class RealFoundryTest {
             assertTrue(c.foundryReady)
             assertNotNull("the refresh token gets an access token", c.foundryAuth.accessToken())
 
-            // A note with two pieces of sound and its words, as the phone leaves it.
-            dao.upsert(RecordingEntity(id, "Voice note", CaptureMode.VOICE_NOTE, null, null, System.currentTimeMillis() - 60_000, 4_000, CaptureState.SAVED, SyncState.LOCAL, "wav", "pcm_s16le", 16_000, 1, 16, null, 0))
-            repeat(2) { i ->
-                val f = File(c.captureEngine.recordingsDir, "$id/$i.wav").apply { parentFile!!.mkdirs(); writeBytes(tone(2)) }
-                val sha = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
-                dao.upsertSegment(AudioSegmentEntity(id, i, f.relativeTo(app.filesDir).path, f.length(), 2_000, sha, true, false))
-            }
-            c.database.transcripts().run {
-                upsert(TranscriptEntity(id, TranscriptState.READY, 4_000, 900, 1, null, false, 0))
-                setSpeakerNames(id, "1=Dana")
-                upsertLines(listOf(TranscriptLineEntity(id, 0, 100, 1_900, 1, "The homepage hero needs to go."), TranscriptLineEntity(id, 1, 2_100, 3_800, 1, "Sam sends new copy by Friday.")))
-            }
+            note(id, "Voice note")
 
             // Filed before it's sent: Foundry hears about it once it has the recording.
             val clients = c.osApi.clients()
@@ -161,6 +153,7 @@ class RealFoundryTest {
         ui.waitUntil(5_000) { runBlocking { dao.get(id)!!.title == "Homepage plan" } }
         ui.onNodeWithText("Homepage plan").performClick()
         waitFor("Who can see it".uppercase()); picture("e2e-meeting")
+        for (found in listOf("agreed to drop the homepage hero", "Drop the homepage hero", "Priya", "Send the new homepage copy", "Who signs off the design?")) waitFor(found) // the notes: needs an AI, or a stand-in for one
         ui.waitUntil(5_000) { runBlocking { c.database.transcripts().get(id) }!!.speakerNames == "1=Alex" }
         assertEquals("matched up with the phone's copy", meetingId, runBlocking { dao.get(id)!!.meetingId })
 
@@ -196,6 +189,50 @@ class RealFoundryTest {
             assertFalse(File(c.captureEngine.recordingsDir, id).exists())
             assertEquals(404, runCatching { c.osApi.meeting(again) }.exceptionOrNull().let { (it as IngestHttpException).status })
             assertTrue(c.osApi.meetings().none { it.id == again })
+        }
+    }
+
+    /** A note with two pieces of sound and its words, as the phone leaves it. */
+    private suspend fun note(id: String, title: String) {
+        val c = container; val dao = c.database.recordings()
+        dao.upsert(RecordingEntity(id, title, CaptureMode.VOICE_NOTE, null, null, System.currentTimeMillis() - 60_000, 4_000, CaptureState.SAVED, SyncState.LOCAL, "wav", "pcm_s16le", 16_000, 1, 16, null, 0))
+        repeat(2) { i ->
+            val f = File(c.captureEngine.recordingsDir, "$id/$i.wav").apply { parentFile!!.mkdirs(); writeBytes(tone(2)) }
+            val sha = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+            dao.upsertSegment(AudioSegmentEntity(id, i, f.relativeTo(app.filesDir).path, f.length(), 2_000, sha, true, false))
+        }
+        c.database.transcripts().run {
+            upsert(TranscriptEntity(id, TranscriptState.READY, 4_000, 900, 1, null, false, 0))
+            setSpeakerNames(id, "1=Dana")
+            upsertLines(listOf(TranscriptLineEntity(id, 0, 100, 1_900, 1, "The homepage hero needs to go."), TranscriptLineEntity(id, 1, 2_100, 3_800, 1, "Sam sends new copy by Friday.")))
+        }
+    }
+
+    /** FOUNDRY_E2E_BAD_URL: the same Foundry behind something that cuts calls off, loses answers and says 502. */
+    @Test fun `eight notes over a bad connection arrive once each, filed and with their words`() {
+        val bad = System.getenv("FOUNDRY_E2E_BAD_URL"); val good = System.getenv("FOUNDRY_E2E_URL"); val refresh = System.getenv("FOUNDRY_E2E_REFRESH")
+        assumeTrue("FOUNDRY_E2E_BAD_URL not set", !bad.isNullOrBlank() && !refresh.isNullOrBlank())
+        val c = container; val dao = c.database.recordings()
+        runBlocking {
+            Security.addProvider(TestKeyStore)
+            SecretStore(app).run { put("foundry_base", bad); put("foundry_refresh", refresh); put("foundry_access", null) }
+            c.syncSettings.useFoundry(bad!!); c.refreshSyncConfigCache()
+            val run = "Bad line ${System.nanoTime()}"
+            val ids = List(8) { java.util.UUID.randomUUID().toString() }
+            ids.forEachIndexed { i, id -> note(id, "$run $i"); c.outboxRepository.enqueueRecording(id, AppContainer.DEFAULT_DESTINATION_ID) }
+            var clients = emptyList<OsClient>()
+            while (clients.isEmpty()) clients = runCatching { c.osApi.clients() }.getOrDefault(emptyList())
+            ids.forEach { dao.setClient(it, clients.single { k -> k.name == "Acme" }.id, "Acme", 0) }
+            val processor = OutboxProcessor(c.database.outbox(), dao, c.database.inbox(), c.database.transcripts(), c.ingestApi, app.filesDir, { "Foundry" }, Backoff(baseMs = 20, capMs = 200, maxAttempts = 40), pollIntervalMs = 50)
+            val until = System.currentTimeMillis() + 90_000
+            while (System.currentTimeMillis() < until && ids.any { dao.get(it)!!.run { syncState != SyncState.COMPLETED || !clientSent } }) { processor.runOnce(); processor.fileClients(); Thread.sleep(50) }
+            ids.forEach { id -> dao.get(id)!!.run { assertEquals(c.database.outbox().latestFor(id, "UPLOAD_RECORDING")?.lastError, SyncState.COMPLETED, syncState); assertTrue(clientSent); assertNull(clientError) } }
+            assertTrue("still signed in", c.foundryAuth.isSignedIn)
+            assertTrue("Foundry's transcript is the phone's, so names can still be changed", ids.all { c.database.transcripts().get(it)!!.taken })
+            c.syncSettings.useFoundry(good!!); SecretStore(app).put("foundry_base", good); c.refreshSyncConfigCache()
+            val there = c.osApi.meetings().filter { it.title.startsWith(run) }
+            assertEquals("once each", ids.size, there.size)
+            there.forEach { m -> c.osApi.meeting(m.id).run { assertEquals("Acme", client?.name); assertTrue(transcriptData!!.single().text.endsWith("by Friday.")); assertEquals("SUMMARISED", status) } }
         }
     }
 

@@ -101,6 +101,63 @@ class OutboxProcessorTest {
         assertTrue("failed op can be re-queued", repo.enqueueRecording("r1", "dev") is EnqueueResult.Requeued)
     }
 
+    @Test fun `signing in again carries on from where it stopped`() = runTest {
+        repo.enqueueRecording("r1", "dev")
+        processor.runOnce() // uploaded, being worked on
+        api.jobFailure = IngestHttpException(401, "Sign in to Foundry again on the phone.")
+        now += 60_000; processor.runOnce()
+        assertEquals(SyncState.FAILED, recordings.get("r1")!!.syncState)
+        api.jobFailure = null
+        assertEquals("only an outage", 0, repo.retryGivenUp())
+        assertEquals(1, repo.retryRefused())
+        drain()
+        assertEquals(SyncState.COMPLETED, recordings.get("r1")!!.syncState)
+        assertEquals("nothing sent twice", 3, api.putCalls)
+    }
+
+    @Test fun `a long recording on a poor line isn't given up on while it's getting through`() = runTest {
+        repeat(20) { i ->
+            val f = java.io.File(tmp.root, "long$i.wav").apply { writeBytes(ByteArray(100) { i.toByte() }) }
+            recordings.upsertSegment(AudioSegmentEntity("r1", i, f.name, 100, 1_000, "long$i", complete = true, uploaded = false))
+        }
+        repo.enqueueRecording("r1", "dev")
+        repeat(20) { api.failPutAtCall = api.putCalls + 2; processor.runOnce(); now += 60_000 } // one through, one cut off, each time
+        api.failPutAtCall = null
+        drain()
+        assertEquals(SyncState.COMPLETED, recordings.get("r1")!!.syncState)
+    }
+
+    @Test fun `a transcript that couldn't be sent is tried again soon, not when Foundry next suggests`() = runTest {
+        phoneTranscript(); api.jobPollsBeforeDone = 10; api.suggestMs = 600_000
+        api.transcriptFailure = IngestHttpException(502, "Bad gateway")
+        repo.enqueueRecording("r1", "dev"); processor.runOnce()
+        api.transcriptFailure = null
+        now += 5_000; processor.runOnce()
+        assertEquals(1, api.transcripts.size)
+    }
+
+    @Test fun `a long outage is tried again another time`() = runTest {
+        api.httpFailure = IngestHttpException(502, "Bad gateway")
+        repo.enqueueRecording("r1", "dev")
+        drain()
+        assertEquals(SyncState.FAILED, recordings.get("r1")!!.syncState)
+        api.httpFailure = null
+        assertEquals(1, repo.retryGivenUp())
+        drain()
+        assertEquals(SyncState.COMPLETED, recordings.get("r1")!!.syncState)
+    }
+
+    @Test fun `a transcript whose answer was lost is recognised by its words`() = runTest {
+        for ((theirs, ours) in listOf("Dana: Morning. Shall we  start?\nSpeaker 2: Yes." to true, "Speaker 1: Mourning. Shall we start?" to false, null to false)) {
+            setUp(); phoneTranscript(); outbox.ops.clear(); api.sessions.clear()
+            api.transcriptFailure = IOException("timeout"); api.theirTranscript = theirs
+            repo.enqueueRecording("r1", "dev")
+            drain()
+            assertEquals(SyncState.COMPLETED, recordings.get("r1")!!.syncState)
+            assertEquals("so its speakers can still be named", ours, transcripts.get("r1")!!.taken)
+        }
+    }
+
     @Test fun `server errors back off then give up`() = runTest {
         api.httpFailure = IngestHttpException(503, "down")
         repo.enqueueRecording("r1", "dev")

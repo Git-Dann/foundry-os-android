@@ -59,6 +59,7 @@ class FakeOutboxDao(private val now: () -> Long) : OutboxDao {
     override fun observeAll(): Flow<List<OutboxEntity>> = MutableStateFlow(ops.values.toList())
     override suspend fun latestFor(subjectId: String, type: String) =
         ops.values.lastOrNull { it.subjectId == subjectId && it.type.name == type }
+    override suspend fun failedWith(pattern: String) = ops.values.filter { it.state == SyncState.FAILED && it.lastError?.startsWith(pattern.removeSuffix("%")) == true }
     override suspend fun deleteFor(subjectId: String) { ops.values.removeAll { it.subjectId == subjectId } }
     override fun observePendingCount(): Flow<Int> = MutableStateFlow(0)
     override suspend fun makeDue(subjectId: String, now: Long) {
@@ -108,6 +109,8 @@ class FakeIngestApi : IngestApi {
     var httpFailure: IngestHttpException? = null
     var jobPollsBeforeDone = 1
     private var polls = 0
+    var suggestMs = 1_000L
+    var theirTranscript: String? = null
 
     override suspend fun createUpload(request: CreateUploadRequest): UploadSession {
         httpFailure?.let { throw it }
@@ -143,7 +146,7 @@ class FakeIngestApi : IngestApi {
     override suspend fun job(jobId: String): JobStatus {
         jobFailure?.let { throw it }
         duringJob()
-        return if (polls++ < jobPollsBeforeDone) JobStatus(jobId, JobState.PROCESSING, retryAfterMs = 1000)
-        else JobStatus(jobId, JobState.COMPLETED, ProcessingResult("Voice note", "Receipt: 3 segments verified", "Fake", 3, 300, meetingId = "m1"))
+        return if (polls++ < jobPollsBeforeDone) JobStatus(jobId, JobState.PROCESSING, retryAfterMs = suggestMs)
+        else JobStatus(jobId, JobState.COMPLETED, ProcessingResult("Voice note", "Receipt: 3 segments verified", "Fake", 3, 300, transcript = theirTranscript, meetingId = "m1"))
     }
 }

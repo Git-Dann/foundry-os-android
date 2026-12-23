@@ -106,6 +106,9 @@ interface OutboxDao {
     @Query("SELECT * FROM outbox WHERE subjectId = :subjectId AND type = :type ORDER BY createdAtEpochMs DESC LIMIT 1")
     suspend fun latestFor(subjectId: String, type: String): OutboxEntity?
 
+    @Query("SELECT * FROM outbox WHERE state = 'FAILED' AND lastError LIKE :pattern")
+    suspend fun failedWith(pattern: String): List<OutboxEntity>
+
     @Query("DELETE FROM outbox WHERE subjectId = :subjectId")
     suspend fun deleteFor(subjectId: String)
 

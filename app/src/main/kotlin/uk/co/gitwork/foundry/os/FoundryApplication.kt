@@ -163,6 +163,13 @@ class AppContainer(private val app: Application, private val scope: CoroutineSco
         return res
     }
 
+    /** Signed in: send what was refused, and what has been waiting. */
+    suspend fun carryOn() {
+        outboxRepository.retryRefused()
+        val cfg = syncSettings.current()
+        if (cfg.isConfigured) SyncScheduler.schedule(app, cfg.wifiOnly, policy = ExistingWorkPolicy.REPLACE)
+    }
+
     /** Files [id] under a client, or under none with null. Foundry is told now if it has the recording, else once it does. */
     suspend fun file(id: String, client: OsClient?) {
         database.recordings().setClient(id, client?.id, client?.name, System.currentTimeMillis())
@@ -286,6 +293,9 @@ class AppContainer(private val app: Application, private val scope: CoroutineSco
     /** True when the assistant and processed meetings are available (signed in with Foundry). */
     val foundryReady: Boolean get() = cachedFoundry && cachedEndpoint.isNotBlank()
 
+    /** Foundry has ended the sign-in: nothing is sent until the person signs in again. */
+    val needsSignIn: Boolean get() = cachedFoundry && !foundryAuth.isSignedIn
+
     companion object { const val DEFAULT_DESTINATION_ID = "dev-ingest"; private val IN_FOUNDRY = setOf(SyncState.PROCESSING, SyncState.COMPLETED) }
 }
 
@@ -329,6 +339,7 @@ open class FoundryApplication : Application(), CaptureEngineProvider, SyncDepend
             // Recover anything a crash, kill or reboot interrupted, before the UI lists recordings.
             container.captureEngine.recoverInterrupted().forEach { container.onRecordingSaved(it) }
             TranscriptionWorker.start(this@FoundryApplication) // anything left part-done
+            container.outboxRepository.retryGivenUp()
             container.syncSettings.config.collect { c ->
                 container.refreshSyncConfigCache()
                 if (c.isConfigured) SyncScheduler.schedule(this@FoundryApplication, c.wifiOnly)

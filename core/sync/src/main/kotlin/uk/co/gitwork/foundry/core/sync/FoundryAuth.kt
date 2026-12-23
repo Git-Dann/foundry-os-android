@@ -1,6 +1,7 @@
 package uk.co.gitwork.foundry.core.sync
 
 import android.net.Uri
+import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -20,7 +21,7 @@ import okhttp3.Request
  * Contract: docs/api/foundry-integration.md (client foundry-os-android, scope os).
  */
 class FoundryAuth(
-    private val secrets: SecretStore,
+    private val secrets: Secrets,
     private val redirectUri: String,
     private val client: OkHttpClient = HttpIngestApi.defaultClient(),
     private val clock: () -> Long = System::currentTimeMillis,
@@ -31,6 +32,8 @@ class FoundryAuth(
         val refresh_token: String? = null,
         val expires_in: Long = 3600,
     )
+
+    @Serializable private data class Refusal(val error: String? = null)
 
     class AuthException(message: String) : Exception(message)
 
@@ -83,7 +86,9 @@ class FoundryAuth(
     /**
      * A live access token, refreshed when it has under a minute left. Blocking: only call from a
      * background thread (the HTTP clients call it inside Dispatchers.IO). Null when signed out or
-     * the refresh token was revoked.
+     * the refresh token was revoked. Throws [IOException] when Foundry couldn't be asked, or was
+     * restarting: that says nothing about the sign-in, so it is kept, and the request that wanted
+     * the token fails as an unreachable server would, to be tried again.
      */
     fun accessToken(): String? = synchronized(lock) {
         val access = secrets.get(ACCESS)
@@ -101,8 +106,6 @@ class FoundryAuth(
         } catch (e: AuthException) {
             clear() // revoked, expired or the person lost access: sign in again
             null
-        } catch (e: java.io.IOException) {
-            null // offline: keep the refresh token and try again later
         }
     }
 
@@ -125,8 +128,12 @@ class FoundryAuth(
         val req = Request.Builder().url("$base/api/oauth/token").post(form).build()
         client.newCall(req).execute().use { res ->
             val body = res.body.string()
-            if (!res.isSuccessful) throw AuthException(if (res.code in 400..499) "Foundry refused the sign-in." else "Foundry is unavailable (${res.code}).")
-            return json.decodeFromString(TokenResponse.serializer(), body)
+            // Only Foundry itself saying no is a no. A deploy, a proxy's page or a captive portal isn't.
+            if (!res.isSuccessful) {
+                val said = runCatching { json.decodeFromString(Refusal.serializer(), body).error }.getOrNull()
+                throw if (res.code in 400..499 && said in REFUSED) AuthException("Foundry refused the sign-in.") else IOException("Foundry is unavailable (${res.code}).")
+            }
+            return try { json.decodeFromString(TokenResponse.serializer(), body) } catch (_: IllegalArgumentException) { throw IOException("Foundry's answer couldn't be read.") }
         }
     }
 
@@ -142,6 +149,7 @@ class FoundryAuth(
 
     companion object {
         const val CLIENT_ID = "foundry-os-android"
+        private val REFUSED = setOf("invalid_grant", "invalid_client", "unauthorized_client", "access_denied")
         private const val ACCESS = "foundry_access"
         private const val REFRESH = "foundry_refresh"
         private const val EXPIRES = "foundry_expires"

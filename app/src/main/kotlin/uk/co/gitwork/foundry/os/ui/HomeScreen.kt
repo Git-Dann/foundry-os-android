@@ -96,15 +96,18 @@ fun HomeScreen(container: AppContainer, launcher: Boolean, go: HomeActions) {
     val c = FoundryTheme.colors
     val hours24 = DateFormat.is24HourFormat(LocalContext.current)
     var hosts by remember { mutableStateOf<List<AgentHost>>(emptyList()) }
+    var signIn by remember { mutableStateOf(false) }
     val now by produceState(Instant.now()) {
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { value = Instant.now(); delay(60_000 - System.currentTimeMillis() % 60_000) } }
     }
     LaunchedEffect(Unit) {
         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             container.refreshSyncConfigCache()
+            signIn = container.needsSignIn
             while (container.foundryReady) {
                 container.dayFeed.refresh()
                 runCatching { container.agentApi.hosts() }.onSuccess { hosts = it }
+                signIn = container.needsSignIn
                 delay(5 * 60_000)
             }
         }
@@ -141,6 +144,7 @@ fun HomeScreen(container: AppContainer, launcher: Boolean, go: HomeActions) {
             val failed = recordings.count { it.syncState == SyncState.FAILED }
             val online = hosts.count { it.online }
             val needs = listOfNotNull(
+                if (signIn) Need("Sign in to Foundry again. Recordings wait here until you do.", Tone.WARNING, "Sign in", go.settings) else null,
                 chat.pending?.let { Need("Approve: ${it.summary}", Tone.WARNING, "Waiting", go.talk) },
                 if (failed > 0) Need(plural(failed, "recording") + " didn't sync", Tone.DANGER, "Failed") { recordings.first { it.syncState == SyncState.FAILED }.let { go.openRecording(it.id) } } else null,
                 if (unread > 0) Need(plural(unread, "new result") + " in your inbox", Tone.INFO, "New", go.inbox) else null,

@@ -10,16 +10,22 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/** Somewhere to keep a small secret. */
+interface Secrets {
+    fun put(name: String, value: String?)
+    fun get(name: String): String?
+}
+
 /**
  * Stores small secrets (access tokens) encrypted with an AES-256-GCM key held in the
  * Android Keystore (hardware-backed where the device supports it). The key never leaves
  * the Keystore; only ciphertext touches disk. Replaces the deprecated
  * EncryptedSharedPreferences. Secrets are never logged.
  */
-class SecretStore(context: Context) {
+class SecretStore(context: Context) : Secrets {
     private val prefs = context.getSharedPreferences("foundry_secrets", Context.MODE_PRIVATE)
 
-    fun put(name: String, value: String?) {
+    override fun put(name: String, value: String?) {
         if (value.isNullOrEmpty()) { prefs.edit().remove(name).apply(); return }
         val cipher = Cipher.getInstance(TRANSFORM).apply { init(Cipher.ENCRYPT_MODE, key()) }
         val ct = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
@@ -27,7 +33,7 @@ class SecretStore(context: Context) {
         prefs.edit().putString(name, blob).apply()
     }
 
-    fun get(name: String): String? {
+    override fun get(name: String): String? {
         val blob = prefs.getString(name, null) ?: return null
         val (iv, ct) = blob.split(":").takeIf { it.size == 2 } ?: return null
         return runCatching {

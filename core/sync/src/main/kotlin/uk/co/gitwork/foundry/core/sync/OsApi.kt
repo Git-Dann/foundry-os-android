@@ -136,7 +136,7 @@ class OsApi(
         client.newCall(b.build()).execute().use { res ->
             val text = res.body.string()
             if (!res.isSuccessful) throw IngestHttpException(res.code, errorOf(text))
-            parse(text)
+            try { parse(text) } catch (_: IllegalArgumentException) { throw java.io.IOException("Foundry's answer couldn't be read") }
         }
     }
 

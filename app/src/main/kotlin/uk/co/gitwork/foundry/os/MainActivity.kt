@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
                     withContext(Dispatchers.IO) { container.foundryAuth.completeSignIn(data) }
                     container.syncSettings.useFoundry(container.foundryAuth.baseUrl().orEmpty())
                     container.refreshSyncConfigCache()
+                    container.carryOn()
                     container.dayFeed.refresh(force = true)
                     "Signed in to Foundry."
                 } catch (e: Exception) {

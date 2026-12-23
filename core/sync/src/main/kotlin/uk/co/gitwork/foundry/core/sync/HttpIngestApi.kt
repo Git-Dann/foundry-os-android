@@ -86,7 +86,8 @@ class HttpIngestApi(
         http.newCall(signed).execute().use { res: Response ->
             val body = res.body.string()
             if (!res.isSuccessful) throw IngestHttpException(res.code, errorMessage(body))
-            parse(body)
+            // A proxy or captive portal can answer 200 with a page of its own: as good as unreachable.
+            try { parse(body) } catch (_: IllegalArgumentException) { throw java.io.IOException("Foundry's answer couldn't be read") }
         }
     }
 

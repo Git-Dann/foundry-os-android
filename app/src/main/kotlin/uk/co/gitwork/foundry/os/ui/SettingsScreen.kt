@@ -86,7 +86,7 @@ fun SettingsScreen(container: AppContainer, onAgents: () -> Unit) {
     suspend fun load() {
         val cfg = container.syncSettings.current()
         endpoint = cfg.endpoint; name = cfg.destinationName; wifiOnly = cfg.wifiOnly; hasToken = cfg.hasToken
-        foundry = cfg.foundry; notReady = cfg.notReadyReason
+        foundry = cfg.foundry && container.foundryAuth.isSignedIn; notReady = cfg.notReadyReason
         if (cfg.foundry) foundryUrl = cfg.endpoint
         if (container.foundryReady) runCatching { container.osApi.memories() }.onSuccess { memories = it }
     }
