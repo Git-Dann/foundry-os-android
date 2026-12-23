@@ -51,7 +51,8 @@ Built and unit-tested; not yet run on a device or against a deployed Foundry (ba
 
 | Item | Status | Evidence |
 |---|---|---|
-| Sign in with Foundry (OAuth PKCE, refresh, revoke) | Built | `FoundryAuth.kt`, `FoundryAuthTest` (RFC 7636 vector) |
+| Sign in with Foundry (OAuth PKCE, refresh, revoke); a Foundry outage never signs out | Built | `FoundryAuth.kt`, `FoundryAuthTest` |
+| Sending survives dropped calls, lost answers and signing in again | Tested off-device against a real Foundry | `Outbox.kt`, `OutboxProcessorTest`, `RealFoundryTest` |
 | Meetings from Foundry: summary, decisions, action items (tick off), people, dates, follow-ups, open questions, transcript with speakers | Built | `MeetingScreen.kt`, `InboxScreen.kt`, `OsApi.kt` |
 | Assistant chat with approve/decline and phone actions | Built | `AssistantScreen.kt` |
 | Memory (view, add, forget) | Built | Settings → Assistant |

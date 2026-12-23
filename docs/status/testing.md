@@ -14,8 +14,10 @@ Against a real Foundry, running locally with throwaway data (never production: i
 
 ```bash
 FOUNDRY_E2E_URL=http://127.0.0.1:3100 FOUNDRY_E2E_REFRESH=<refresh token for its phone client> \
-  ./gradlew :app:testDebugUnitTest --tests '*RealFoundryTest*'
+  ./gradlew :app:testDebugUnitTest --rerun --tests '*RealFoundryTest*'
 ```
+
+It checks the notes too, so that Foundry needs an AI, or a stand-in for one. Set `FOUNDRY_E2E_BAD_URL` to a proxy in front of the same Foundry that cuts calls off, loses answers and says 502, and it also sends eight notes through that. Each refresh token works for one run.
 
 Pictures of the screens: `FOUNDRY_SCREENS=/tmp/screens ./gradlew :app:testDebugUnitTest --tests '*ScreensTest*'`. Real speech models: [on-phone speech](../guides/on-phone-speech.md).
 

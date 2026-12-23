@@ -92,7 +92,7 @@ class RealFoundryTest {
     }
 
     @Test fun `a voice note, all the way to a client and gone again`() {
-        val url = System.getenv("FOUNDRY_E2E_URL"); val refresh = System.getenv("FOUNDRY_E2E_REFRESH")
+        val url = System.getenv("FOUNDRY_E2E_URL"); val refresh = token
         assumeTrue("FOUNDRY_E2E_URL not set", !url.isNullOrBlank() && !refresh.isNullOrBlank())
         val c = container
         val id = java.util.UUID.randomUUID().toString()
@@ -192,6 +192,11 @@ class RealFoundryTest {
         }
     }
 
+    /** Foundry swaps the refresh token each time it's used, so the next test carries on with the latest. */
+    @org.junit.After fun keepToken() { runCatching { SecretStore(app).get("foundry_refresh") }.getOrNull()?.let { token = it } }
+
+    private companion object { var token: String? = System.getenv("FOUNDRY_E2E_REFRESH") }
+
     /** A note with two pieces of sound and its words, as the phone leaves it. */
     private suspend fun note(id: String, title: String) {
         val c = container; val dao = c.database.recordings()
@@ -210,7 +215,7 @@ class RealFoundryTest {
 
     /** FOUNDRY_E2E_BAD_URL: the same Foundry behind something that cuts calls off, loses answers and says 502. */
     @Test fun `eight notes over a bad connection arrive once each, filed and with their words`() {
-        val bad = System.getenv("FOUNDRY_E2E_BAD_URL"); val good = System.getenv("FOUNDRY_E2E_URL"); val refresh = System.getenv("FOUNDRY_E2E_REFRESH")
+        val bad = System.getenv("FOUNDRY_E2E_BAD_URL"); val good = System.getenv("FOUNDRY_E2E_URL"); val refresh = token
         assumeTrue("FOUNDRY_E2E_BAD_URL not set", !bad.isNullOrBlank() && !refresh.isNullOrBlank())
         val c = container; val dao = c.database.recordings()
         runBlocking {
