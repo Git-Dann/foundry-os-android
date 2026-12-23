@@ -76,12 +76,13 @@ import uk.co.gitwork.foundry.designsystem.components.Appear
 class HomeActions(
     val openCapture: () -> Unit, val record: (CaptureRequest) -> Unit, val talk: () -> Unit, val search: () -> Unit,
     val openRecording: (String) -> Unit, val openMeeting: (String) -> Unit, val inbox: () -> Unit, val agents: () -> Unit, val settings: () -> Unit, val recordings: () -> Unit = {},
+    val tasks: () -> Unit = {}, val calendar: () -> Unit = {},
 )
 
 /**
  * The phone's front page (spec §18): the time, talk and record, today, what needs you, then recent
  * work, with your apps along the bottom when Foundry is the home screen. Every line is real data;
- * a card with nothing to say isn't shown.
+ * a card with nothing to say isn't shown, but for tasks, which is also the way to the rest of them.
  */
 @Composable
 fun HomeScreen(container: AppContainer, launcher: Boolean, go: HomeActions) {
@@ -135,7 +136,7 @@ fun HomeScreen(container: AppContainer, launcher: Boolean, go: HomeActions) {
             day?.let { d ->
                 val view = DayView.of(d.day, now, ZoneId.systemDefault(), hours24)
                 item(key = "today") { Appear(0) { Today(d, view, now, recording = active != null, go) } }
-                if (view.tasks.isNotEmpty()) item(key = "tasks") { Appear(1) { Tasks(d.day, view) } }
+                item(key = "tasks") { Appear(1) { Tasks(d.day, view, go.tasks) } }
                 if (d.day.actionItems.isNotEmpty()) item(key = "actions") {
                     Appear(2) { ActionItems(d.day, go.openMeeting) { id -> scope.launch { runCatching { container.osApi.setDone(id, true) }.onSuccess { container.dayFeed.refresh(force = true) } } } }
                 }
@@ -211,7 +212,10 @@ fun SearchButton(label: String, onClick: () -> Unit) {
 private fun Today(d: DayFeed.State.Loaded, view: DayView, now: Instant, recording: Boolean, go: HomeActions) {
     val c = FoundryTheme.colors
     val context = LocalContext.current
-    WidgetCard(0, if (view.tomorrow) "Tomorrow" else "Today", trailing = { if (d.offline) StatusBadge("As of ${formatWhen(d.fetchedAt)}", Tone.NEUTRAL) }, contentPadding = PaddingValues(0.dp)) {
+    WidgetCard(0, if (view.tomorrow) "Tomorrow" else "Today", trailing = {
+        if (d.offline) StatusBadge("As of ${formatWhen(d.fetchedAt)}", Tone.NEUTRAL)
+        else if (d.day.calendar == "connected") FoundryButton("Calendar", go.calendar, variant = ButtonVariant.TERTIARY)
+    }, contentPadding = PaddingValues(0.dp)) {
         Column {
             if (view.events.isEmpty()) Text(
                 when (d.day.calendar) {
@@ -246,15 +250,19 @@ private fun startsWithin(item: DayView.Item, now: Instant, minutes: Long): Boole
     runCatching { java.time.OffsetDateTime.parse(item.event.start).toInstant() <= now.plusSeconds(minutes * 60) }.getOrDefault(false)
 
 @Composable
-private fun Tasks(day: OsDay, view: DayView) {
+private fun Tasks(day: OsDay, view: DayView, onAll: () -> Unit) {
     val c = FoundryTheme.colors
-    val context = LocalContext.current
-    WidgetCard(0, "Your tasks", trailing = { if (day.overdue > 0) StatusBadge("${day.overdue} overdue", Tone.DANGER) }, contentPadding = PaddingValues(0.dp)) {
+    WidgetCard(0, "Your tasks", trailing = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (day.overdue > 0) StatusBadge("${day.overdue} overdue", Tone.DANGER)
+            FoundryButton("See all", onAll, variant = ButtonVariant.TERTIARY)
+        }
+    }, contentPadding = PaddingValues(0.dp)) {
         Column {
+            if (view.tasks.isEmpty()) Text("Nothing due in the next week.", style = FoundryType.bodySm, color = c.text3, modifier = Modifier.padding(FoundrySpacing.md))
             view.tasks.take(5).forEachIndexed { i, t ->
                 if (i > 0) HorizontalDivider(color = c.border3)
-                val open = t.task.url?.takeIf { it.startsWith("https://") }?.let { url -> { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }; Unit } }
-                Line(t.task.title, t.task.client, { Text(t.due, style = FoundryType.timestamp, color = if (t.late) c.dangerText else c.text4) }, open)
+                Line(t.task.title, t.task.client, { Text(t.due, style = FoundryType.timestamp, color = if (t.late) c.dangerText else c.text4) }, onAll)
             }
         }
     }

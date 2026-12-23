@@ -103,6 +103,11 @@ class RealFoundryTest {
             c.syncSettings.useFoundry(url!!); c.refreshSyncConfigCache()
             assertTrue(c.foundryReady)
             assertNotNull("the refresh token gets an access token", c.foundryAuth.accessToken())
+            assertEquals("no Google account in a test Foundry", "not_connected", c.osApi.calendar().calendar)
+            c.osApi.tasks().tasks.firstOrNull()?.let { t -> // moved and put back
+                val moved = c.osApi.moveTask(t.id, "DONE"); assertEquals(t.status, moved.was); assertTrue(c.osApi.tasks().tasks.none { it.id == t.id })
+                c.osApi.moveTask(t.id, moved.was); assertTrue(c.osApi.tasks().tasks.any { it.id == t.id })
+            }
 
             note(id, "Voice note")
 

@@ -1,5 +1,11 @@
 package uk.co.gitwork.foundry.os.ui
 
+import uk.co.gitwork.foundry.core.sync.OsTask
+import uk.co.gitwork.foundry.core.sync.OsTasks
+import uk.co.gitwork.foundry.core.sync.OsTaskMoved
+import uk.co.gitwork.foundry.core.sync.IngestHttpException
+import uk.co.gitwork.foundry.os.CaptureRequest
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.foundation.layout.Column
 import uk.co.gitwork.foundry.os.BringingIn
 import android.graphics.Bitmap
@@ -322,6 +328,45 @@ class ScreensTest {
         ui.onNodeWithText("Ask Foundry “new copy”").assertExists()
         picture("search")
     }
+    @Test fun `tasks, one ticked and brought back`() {
+        val today = java.time.LocalDate.now(); val moved = mutableListOf<Pair<String, String>>(); var refuse = false
+        val list = OsTasks(listOf(
+            OsTask("1", "Send the homepage copy", "Northwind", "DOING", "HIGH", dueDate = "${today.minusDays(2)}"),
+            OsTask("2", "Check the booking form on a phone", "Acme", "TODO", blocked = true, dueDate = "$today"),
+            OsTask("3", "Write up pricing ideas from the walk home, with the yearly price first", "Fabrikam", "IN_REVIEW", dueDate = "${today.plusDays(3)}"),
+            OsTask("4", "Tidy the image library", "Acme", "BACKLOG"),
+        ))
+        show("tasks", until = "Tidy the image library") {
+            TasksScreen({ list }, { id, to -> if (refuse) throw IngestHttpException(404, "That task isn't on your list any more."); moved += id to to; OsTaskMoved(id, to, "DOING") }, {}) {}
+        }
+        ui.onNodeWithContentDescription("Mark Send the homepage copy done").performClick()
+        ui.waitUntil(5_000) { ui.onAllNodesWithText("Done: Send the homepage copy").fetchSemanticsNodes().isNotEmpty() }
+        ui.waitForIdle(); picture("tasks-undo")
+        ui.onNodeWithText("Undo").performClick()
+        ui.waitUntil(5_000) { ui.onAllNodesWithText("Send the homepage copy").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(listOf("1" to "DONE", "1" to "DOING"), moved)
+        refuse = true
+        ui.onNodeWithContentDescription("Mark Tidy the image library done").performClick()
+        ui.waitUntil(5_000) { ui.onAllNodesWithText("That task isn't on your list any more.").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Tidy the image library").assertExists()
+    }
+    @Test fun `tasks from a Foundry that hasn't got them`() = show("tasks-older", until = "This Foundry doesn't offer this to the phone yet.") {
+        TasksScreen({ throw IngestHttpException(404, "") }, { _, _ -> error("not asked") }, {}) {}
+    }
+    @Test fun `calendar, busy and not connected`() {
+        val now = java.time.OffsetDateTime.now(); fun at(h: Long) = "${now.plusHours(h)}"
+        var record: CaptureRequest? = null
+        val day = OsDay("connected", listOf(
+            DayEvent("0", "Homepage review", at(-1), at(1), joinUrl = "https://meet.google.com/x"),
+            DayEvent("1", "Acme kick-off", at(48), at(49)), DayEvent("2", "Bank holiday", "${now.toLocalDate().plusDays(2)}", "${now.toLocalDate().plusDays(3)}", allDay = true),
+            DayEvent("3", "Quarterly catch-up with everyone at Northwind and their agency", at(200), at(201)),
+        ))
+        show("calendar", dark = true, until = "Homepage review") { CalendarScreen({ day }, { record = it }) {} }
+        ui.onNodeWithText("Record this").performClick()
+        assertEquals("Homepage review", record?.title)
+    }
+    @Test fun `calendar not connected`() = show("calendar-none", until = "No calendar yet") { CalendarScreen({ OsDay("not_connected") }, {}) {} }
+
     @Test fun settings() {
         show("settings") { SettingsScreen(container) {} }
         ui.onNodeWithText("Transcribe new recordings when they end").performScrollTo().performClick()

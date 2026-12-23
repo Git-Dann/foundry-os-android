@@ -48,6 +48,17 @@ import okhttp3.RequestBody.Companion.toRequestBody
     val client: OsClient? = null, val osUpload: OsUploadRef? = null,
 )
 
+/** One of the person's own open tasks. [status] is Foundry's column: BACKLOG, TODO, DOING, IN_REVIEW. */
+@Serializable data class OsTask(
+    val id: String, val title: String, val client: String? = null, val status: String = "TODO", val priority: String? = null,
+    val blocked: Boolean = false, val dueDate: String? = null, val url: String? = null,
+)
+/** [more]: there are others beyond these, which Foundry on the web shows. */
+@Serializable data class OsTasks(val tasks: List<OsTask> = emptyList(), val more: Boolean = false)
+/** [was]: where it came from, so Undo can put it back there. */
+@Serializable data class OsTaskMoved(val id: String, val status: String, val was: String)
+@Serializable private data class StatusBody(val status: String)
+
 @Serializable data class ChatTurn(val role: String, val text: String)
 @Serializable data class PendingAction(val id: String, val tool: String, val summary: String, val expiresAt: String)
 @Serializable data class PhoneAction(val type: String, val text: String? = null, val at: String? = null, val mode: String? = null, val title: String? = null)
@@ -107,6 +118,13 @@ class OsApi(
 
     /** Today's meetings, the person's tasks and open action items, for the home screen. 404 on an older Foundry. */
     suspend fun today(): OsDay = send("GET", url("today")) { json.decodeFromString(OsDay.serializer(), it) }
+
+    /** Every open task of the person's own, soonest due first. 404 on an older Foundry. */
+    suspend fun tasks(): OsTasks = send("GET", url("tasks")) { json.decodeFromString(OsTasks.serializer(), it) }
+    suspend fun moveTask(id: String, status: String): OsTaskMoved =
+        send("PATCH", url("tasks", id), json.encodeToString(StatusBody.serializer(), StatusBody(status))) { json.decodeFromString(OsTaskMoved.serializer(), it) }
+    /** The person's calendar for the next fortnight; only the calendar half of [OsDay] is filled in. */
+    suspend fun calendar(): OsDay = send("GET", url("calendar")) { json.decodeFromString(OsDay.serializer(), it) }
 
     suspend fun memories(): List<Memory> = send("GET", url("memories")) { json.decodeFromString(Memories.serializer(), it).memories }
     suspend fun addMemory(text: String): Memory =

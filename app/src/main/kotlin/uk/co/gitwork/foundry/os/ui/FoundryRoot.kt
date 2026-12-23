@@ -179,7 +179,7 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
                         search = { nav.navigate("search") { launchSingleTop = true } },
                         openRecording = { nav.navigate("recording/$it") }, openMeeting = { nav.navigate("meeting/$it") },
                         inbox = { go(Destination.INBOX.route) }, agents = { nav.navigate("agents") }, settings = { go(Destination.SETTINGS.route) },
-                        recordings = { nav.navigate("recordings") },
+                        recordings = { nav.navigate("recordings") }, tasks = { nav.navigate("tasks") }, calendar = { nav.navigate("calendar") },
                     ))
                 }
                 composable("search") {
@@ -193,6 +193,10 @@ fun FoundryRoot(container: AppContainer, launchRequests: MutableStateFlow<String
                 }
                 composable(Destination.ASSISTANT.route) { AssistantScreen(container, onSettings = { go(Destination.SETTINGS.route) }) }
                 composable(Destination.SETTINGS.route) { SettingsScreen(container, onAgents = { nav.navigate("agents") }) }
+                composable("tasks") { TasksScreen(container.osApi::tasks, container.osApi::moveTask, onChanged = { container.dayFeed.refresh(force = true) }, onBack = { nav.popBackStack() }) }
+                composable("calendar") {
+                    CalendarScreen(container.osApi::calendar, record = { container.captureRequest.value = it; go(Destination.CAPTURE.route) }, onBack = { nav.popBackStack() })
+                }
                 composable("agents") { AgentsScreen(container, onBack = { nav.popBackStack() }) }
                 composable("recordings") { RecordingsScreen(container, onOpen = { nav.navigate("recording/$it") }, onBack = { nav.popBackStack() }) }
                 composable("meeting/{id}") { entry ->
