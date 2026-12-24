@@ -110,7 +110,7 @@ internal fun ClientList(container: AppContainer, current: String?, onPick: (OsCl
     Column(Modifier.navigationBarsPadding()) {
         Column(Modifier.padding(horizontal = FoundrySpacing.md), verticalArrangement = Arrangement.spacedBy(FoundrySpacing.xs)) {
             Text("File under a client", style = FoundryType.heading4, color = c.text1, modifier = Modifier.semantics { heading() })
-            Text("Everyone on your team who can open the client in Portal will be able to read the notes and transcript. The client won't, unless someone shares them.", style = FoundryType.bodySm, color = c.text3)
+            Text("Everyone on your team who can open the client in Portal will be able to play it and read the notes and transcript. The client won't, unless someone shares them.", style = FoundryType.bodySm, color = c.text3)
             if ((clients?.size ?: 0) > 7) SearchField(query, { query = it }, "Find a client")
         }
         val all = clients
